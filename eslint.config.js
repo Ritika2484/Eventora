@@ -7,7 +7,7 @@ export default defineConfig(
   globalIgnores(['dist/', 'coverage/', '.vitest/', 'src/generated/']),
   js.configs.recommended,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {

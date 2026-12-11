@@ -17,6 +17,18 @@ The server defaults to port 3000. Set the `PORT` environment variable to use a d
 
 The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The build generates the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
 
+## Frontend
+
+The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.
+
+```sh
+npm run dev --workspace frontend
+npm test --workspace frontend
+npm run build --workspace frontend
+```
+
+`frontend/src/app` holds the router and query providers, `frontend/src/styles` holds Tailwind CSS, and `frontend/src/test` holds the React Testing Library setup and smoke test. `frontend/src/pages` is reserved for future pages.
+
 ## Run checks
 
 ```sh
