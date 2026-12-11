@@ -11,6 +11,7 @@ coverage/
 # Dependencies and build output
 node_modules/
 dist/
+src/generated/
 
 # Operating system files
 .DS_Store

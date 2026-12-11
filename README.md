@@ -4,15 +4,18 @@ Eventora is an event ticket booking system for a test-driven development (TDD) a
 
 ## Run locally
 
-Use Node.js 24 or newer.
+Use Node.js 24 or newer and Docker Compose. Copy `.env.example` to `.env` and replace the example passwords. Keep the database names, ports, and credentials in each connection URL in sync with the corresponding `POSTGRES_*` or `TEST_POSTGRES_*` settings. Percent-encode any special characters in URL credentials.
 
 ```sh
 npm ci
+docker compose up --wait db
 npm run build
 npm start
 ```
 
 The server defaults to port 3000. Set the `PORT` environment variable to use a different port.
+
+The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The build generates the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
 
 ## Run checks
 
@@ -26,6 +29,19 @@ npm run format:check
 Use `npm run test:watch` during development and `npm run format` to apply formatting.
 
 [`src/app.ts`](src/app.ts) exports the Express app for Supertest. [`src/server.ts`](src/server.ts) starts the HTTP listener when you run `npm start`.
+
+## Run integration tests
+
+Generate the Prisma client first if you have not run a build. Run these commands from the project root with `.env` configured.
+
+```sh
+npm run db:generate
+docker compose up --wait db-test
+npm run test:integration
+docker compose stop db-test
+```
+
+The integration suite uses `TEST_DATABASE_URL` and the dedicated PostgreSQL service on port 5433. Stopping that service clears its temporary data. The regular `npm test` command runs without PostgreSQL.
 
 ## Development workflow
 
