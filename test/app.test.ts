@@ -7,3 +7,9 @@ it('returns 404 for an unregistered route', async () => {
 
   expect(response.status).toBe(404);
 });
+
+it('returns 200 for GET /api/health', async () => {
+  const response = await request(app).get('/api/health');
+
+  expect(response.status).toBe(200);
+});
