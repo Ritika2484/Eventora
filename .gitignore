@@ -6,6 +6,11 @@
 # Logs and test output
 *.log
 coverage/
+.vitest/
+
+# Dependencies and build output
+node_modules/
+dist/
 
 # Operating system files
 .DS_Store
