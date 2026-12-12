@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync } from 'node:crypto';
+import { hashSeedPassword } from './auth/password.js';
 import { getPrisma } from './db.js';
 import { Prisma, UserRole } from './generated/prisma/client.js';
 
@@ -37,23 +37,6 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-function hashPassword(password: string): string {
-  const logCost = 15;
-  const blockSize = 8;
-  const parallelism = 3;
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 64, {
-    N: 2 ** logCost,
-    r: blockSize,
-    p: parallelism,
-    maxmem: 64 * 1024 * 1024,
-  });
-
-  const encodedSalt = salt.toString('base64').replace(/=+$/, '');
-  const encodedHash = hash.toString('base64').replace(/=+$/, '');
-  return `$scrypt$ln=${logCost},r=${blockSize},p=${parallelism}$${encodedSalt}$${encodedHash}`;
-}
-
 async function seed(): Promise<void> {
   const userEmail = requiredEnv('SEED_USER_EMAIL').trim().toLowerCase();
   const adminEmail = requiredEnv('SEED_ADMIN_EMAIL').trim().toLowerCase();
@@ -68,13 +51,13 @@ async function seed(): Promise<void> {
       id: 'bf653f61-41e0-47ad-ae85-e9dd6fe994c5',
       email: userEmail,
       role: UserRole.USER,
-      passwordHash: hashPassword(userPassword),
+      passwordHash: hashSeedPassword(userPassword),
     },
     {
       id: '4736a0f1-84b4-4ebf-9260-9348f8861f5a',
       email: adminEmail,
       role: UserRole.ADMIN,
-      passwordHash: hashPassword(adminPassword),
+      passwordHash: hashSeedPassword(adminPassword),
     },
   ];
 

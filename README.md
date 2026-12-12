@@ -18,6 +18,8 @@ The server defaults to port 3000. Set the `PORT` environment variable to use a d
 
 The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The development install and backend build generate the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
 
+Set `JWT_SECRET` in `.env` to a randomly generated signing key of at least 32 bytes before using `POST /api/auth/login`. Login tokens expire after one hour.
+
 ## Seed sample data
 
 After applying migrations to your development database, fill in `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD` in your local `.env`.

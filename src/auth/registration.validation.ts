@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { UserRole } from '../generated/prisma/enums.js';
+import { emailSchema } from './credentials.validation.js';
+import { maximumBcryptPasswordBytes } from './password.js';
 
 const minimumPasswordCharacters = 12;
-const maximumBcryptPasswordBytes = 72;
 
 export const registrationSchema = z.strictObject({
-  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+  email: emailSchema,
   password: z
     .string()
     .refine(

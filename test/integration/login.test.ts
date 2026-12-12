@@ -45,7 +45,7 @@ function login(email: string, password: string) {
 
 function expectUnauthorized(response: Response, password: string) {
   expect(response.status).toBe(401);
-  expect(response.body).toEqual({ error: stringMatcher });
+  expect(response.body).toEqual({ error: 'Invalid credentials.' });
   expect(response.text).not.toContain(password);
 }
 

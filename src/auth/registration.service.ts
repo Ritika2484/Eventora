@@ -1,9 +1,7 @@
-import bcrypt from 'bcrypt';
 import { getPrisma } from '../db.js';
 import { Prisma, UserRole } from '../generated/prisma/client.js';
+import { hashPassword } from './password.js';
 import type { RegistrationInput } from './registration.validation.js';
-
-const bcryptCost = 12;
 
 export async function registerUser({
   email,
@@ -15,7 +13,7 @@ export async function registerUser({
   }
 
   try {
-    const passwordHash = await bcrypt.hash(password, bcryptCost);
+    const passwordHash = await hashPassword(password);
     const user = await getPrisma().user.create({
       data: { email, passwordHash, role: UserRole.USER },
       select: { id: true, email: true, role: true },
