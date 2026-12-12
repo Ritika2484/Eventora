@@ -9,11 +9,20 @@ datasource db {
   provider = "postgresql"
 }
 
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
 model User {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email     String    @unique
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  bookings  Booking[]
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique
+  passwordHash String?   @map("password_hash")
+  role         UserRole  @default(USER)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  bookings     Booking[]
 
   @@map("users")
 }
@@ -21,6 +30,8 @@ model User {
 model Event {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code           String    @unique
+  title          String?
+  startsAt       DateTime? @map("starts_at") @db.Timestamptz(3)
   /// The initial migration enforces a minimum of zero.
   availableSeats Int       @map("available_seats")
   ticketPrice    Decimal   @default(0) @map("ticket_price") @db.Decimal(12, 2)

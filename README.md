@@ -18,6 +18,16 @@ The server defaults to port 3000. Set the `PORT` environment variable to use a d
 
 The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The build generates the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
 
+## Seed sample data
+
+After applying migrations to your development database, fill in `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD` in your local `.env`.
+
+```sh
+npm run db:seed
+```
+
+The seed creates three upcoming events and a `USER` and `ADMIN` account. It requires distinct emails and stores salted password hashes. Rerunning it refreshes the two seed accounts' credentials and moves expired sample events forward while preserving future dates and existing seat counts.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.
