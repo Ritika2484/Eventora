@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
 import { signAccessToken } from '../src/auth/jwt.js';
+import { bookingRequestSchema } from '../src/bookings/booking.validation.js';
 
 const databaseOperation = vi.hoisted(() =>
   vi.fn(() => {
@@ -41,6 +42,15 @@ beforeEach(() => {
 
 afterAll(() => {
   vi.unstubAllEnvs();
+});
+
+it('accepts a positive whole-number ticket quantity', () => {
+  const body = { eventId, quantity: 2 };
+
+  expect(bookingRequestSchema.safeParse(body)).toEqual({
+    success: true,
+    data: body,
+  });
 });
 
 it.each([
