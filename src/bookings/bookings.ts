@@ -2,16 +2,33 @@ import { json, Router } from 'express';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { withErrorMessages } from '../http/errors.js';
 import { validateBody } from '../http/validate-body.js';
-import { bookingErrorMessages, createBooking } from './booking.controller.js';
-import { bookingRequestSchema } from './booking.validation.js';
+import { bookEvent, createBooking } from './booking.controller.js';
+import {
+  bookingRequestSchema,
+  eventBookingSchema,
+} from './booking.validation.js';
 
 export const bookingsRouter = Router();
 
+const invalidBookingRequest = 'Invalid booking request.';
+const bookingRequestMiddleware = [
+  requireAuth,
+  withErrorMessages({
+    invalidRequest: invalidBookingRequest,
+    serverError: 'Booking request failed.',
+  }),
+  json(),
+];
+
 bookingsRouter.post(
   '/',
-  requireAuth,
-  withErrorMessages(bookingErrorMessages),
-  json(),
-  validateBody(bookingRequestSchema, bookingErrorMessages.invalidRequest),
+  ...bookingRequestMiddleware,
+  validateBody(bookingRequestSchema, invalidBookingRequest),
   createBooking,
 );
+
+export const bookEventHandlers = [
+  ...bookingRequestMiddleware,
+  validateBody(eventBookingSchema, invalidBookingRequest),
+  bookEvent,
+];

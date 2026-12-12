@@ -12,15 +12,9 @@ import type {
 
 const userIdSchema = z.uuid();
 
-export const bookingErrorMessages = {
-  invalidRequest: 'Invalid booking request.',
-  serverError: 'Booking request failed.',
-};
-
 async function sendBooking(
   response: Response,
-  eventId: string,
-  quantity: number,
+  { eventId, quantity }: BookingRequest,
 ) {
   const userId = userIdSchema.safeParse(response.locals.userId);
   if (!userId.success) {
@@ -66,7 +60,7 @@ export const bookEvent: RequestHandler<
     return sendError(response, 400, 'Invalid event ID.');
   }
 
-  await sendBooking(response, eventId.data, request.body.quantity);
+  await sendBooking(response, { ...request.body, eventId: eventId.data });
 };
 
 export const createBooking: RequestHandler<
@@ -74,6 +68,5 @@ export const createBooking: RequestHandler<
   unknown,
   BookingRequest
 > = async (request, response) => {
-  const { eventId, quantity } = request.body;
-  await sendBooking(response, eventId, quantity);
+  await sendBooking(response, request.body);
 };

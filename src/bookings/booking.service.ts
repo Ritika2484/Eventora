@@ -12,8 +12,8 @@ export async function reserveTickets(
 ) {
   const prisma = getPrisma();
   const activeEvent = { id: eventId, deletedAt: null };
-  try {
-    const result = await prisma.$transaction(
+  const result = await prisma
+    .$transaction(
       async (transaction) => {
         const now = new Date();
         const [event] = await transaction.event.updateManyAndReturn({
@@ -56,37 +56,37 @@ export async function reserveTickets(
         // PostgreSQL rechecks the update predicates after a competing writer commits.
         isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       },
-    );
-
-    if (result.status === 'booked') {
-      return result;
-    }
-
-    const event = await prisma.event.findUnique({
-      where: activeEvent,
-      select: { startsAt: true },
+    )
+    .catch((error: unknown) => {
+      if (error instanceof BookingTotalLimitError) {
+        return { status: 'total-limit' } as const;
+      }
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2003'
+      ) {
+        // The event stays locked through the insert, so only the user reference can fail.
+        return { status: 'missing-user' } as const;
+      }
+      throw error;
     });
-    if (!event) {
-      return { status: 'not-found' } as const;
-    }
-    if (!event.startsAt) {
-      return { status: 'unscheduled' } as const;
-    }
-    return {
-      status:
-        event.startsAt <= result.checkedAt ? 'started' : 'insufficient-seats',
-    } as const;
-  } catch (error) {
-    if (error instanceof BookingTotalLimitError) {
-      return { status: 'total-limit' } as const;
-    }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === 'P2003'
-    ) {
-      // The event stays locked through the insert, so only the user reference can fail.
-      return { status: 'missing-user' } as const;
-    }
-    throw error;
+
+  if (result.status !== 'not-reserved') {
+    return result;
   }
+
+  const event = await prisma.event.findUnique({
+    where: activeEvent,
+    select: { startsAt: true },
+  });
+  if (!event) {
+    return { status: 'not-found' } as const;
+  }
+  if (!event.startsAt) {
+    return { status: 'unscheduled' } as const;
+  }
+  return {
+    status:
+      event.startsAt <= result.checkedAt ? 'started' : 'insufficient-seats',
+  } as const;
 }

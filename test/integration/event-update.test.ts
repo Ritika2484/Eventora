@@ -153,6 +153,39 @@ it.each([
   },
 );
 
+it('preserves the original booking total when an admin changes the ticket price', async () => {
+  const event = await prisma.event.create({ data: eventFixture() });
+  const bookingResponse = await request(app)
+    .post(`/api/events/${event.id}/book`)
+    .set('Authorization', `Bearer ${attendeeToken}`)
+    .send({ quantity: 2 });
+
+  expect(bookingResponse.status).toBe(201);
+  const booking = await prisma.booking.findFirstOrThrow({
+    where: { eventId: event.id, userId: attendee.id },
+  });
+  expect(booking.quantity).toBe(2);
+  expect(booking.totalPrice.toFixed(2)).toBe('79.90');
+  expect(bookingResponse.body).toMatchObject({
+    booking: { id: booking.id, totalPrice: '79.90' },
+  });
+
+  const ticketPrice = '54.25';
+  const updateResponse = await updateEvent(event.id, { ticketPrice });
+
+  expect(updateResponse.status).toBe(200);
+  expect(updateResponse.body).toMatchObject({ ticketPrice });
+  await Promise.all([
+    expect(
+      prisma.event.findUnique({
+        where: { id: event.id },
+        select: { ticketPrice: true },
+      }),
+    ).resolves.toEqual({ ticketPrice: new Prisma.Decimal(ticketPrice) }),
+    expectBookingsIntact(event.id, [booking]),
+  ]);
+});
+
 it('returns 409 for a code used by another event and preserves both events and reservations', async () => {
   const { event, bookings } = await createBookedEvent();
   const otherEvent = await prisma.event.create({ data: eventFixture() });

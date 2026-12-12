@@ -1,11 +1,7 @@
 import { json, Router } from 'express';
 import { requireAdmin } from '../auth/admin.middleware.js';
 import { requireAuth } from '../auth/auth.middleware.js';
-import {
-  bookEvent,
-  bookingErrorMessages,
-} from '../bookings/booking.controller.js';
-import { eventBookingSchema } from '../bookings/booking.validation.js';
+import { bookEventHandlers } from '../bookings/bookings.js';
 import { withErrorMessages } from '../http/errors.js';
 import { validateBody } from '../http/validate-body.js';
 import { createEvent } from './event-creation.controller.js';
@@ -62,11 +58,4 @@ eventsRouter.post(
   addSeats,
 );
 
-eventsRouter.post(
-  '/:id/book',
-  requireAuth,
-  withErrorMessages(bookingErrorMessages),
-  json(),
-  validateBody(eventBookingSchema, bookingErrorMessages.invalidRequest),
-  bookEvent,
-);
+eventsRouter.post('/:id/book', ...bookEventHandlers);
