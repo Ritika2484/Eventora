@@ -32,7 +32,11 @@ afterAll(async () => {
 });
 
 async function createTestEvent(
-  overrides: { ticketPrice?: string; deletedAt?: Date } = {},
+  overrides: {
+    availableSeats?: number;
+    ticketPrice?: string;
+    deletedAt?: Date;
+  } = {},
 ) {
   const eventId = randomUUID();
   eventIds.push(eventId);
@@ -99,6 +103,53 @@ it.each(['event', 'booking'])(
     });
   },
 );
+
+it.each([
+  {
+    scenario: 'for more tickets than are available',
+    availableSeats: 4,
+    quantity: 5,
+  },
+  { scenario: 'for a sold-out event', availableSeats: 0, quantity: 1 },
+])(
+  'rejects a booking $scenario without changing inventory or storing a booking',
+  async ({ availableSeats, quantity }) => {
+    const eventId = await createTestEvent({ availableSeats });
+
+    const response = await bookTickets(eventId, quantity);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ error: 'Not enough seats available.' });
+    expect(await readBookingState(eventId)).toEqual({
+      availableSeats,
+      bookings: [],
+    });
+  },
+);
+
+it('books exactly the remaining seats and leaves zero availability', async () => {
+  const quantity = 4;
+  const eventId = await createTestEvent({ availableSeats: quantity });
+
+  const response = await bookTickets(eventId, quantity);
+
+  expect(response.status).toBe(201);
+  const { availableSeats, bookings } = await readBookingState(eventId);
+  expect(availableSeats).toBe(0);
+  expect(bookings).toHaveLength(1);
+  expect(bookings[0]).toMatchObject({ eventId, userId, quantity });
+  expect(bookings[0].totalPrice.toFixed(2)).toBe('79.80');
+  expect(response.body).toMatchObject({
+    availableSeats: 0,
+    booking: {
+      id: bookings[0].id,
+      eventId,
+      userId,
+      quantity,
+      totalPrice: '79.80',
+    },
+  });
+});
 
 it('prevents two concurrent bookings from reserving more seats than are available', async () => {
   const eventId = await createTestEvent();
