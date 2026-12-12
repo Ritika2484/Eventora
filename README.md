@@ -95,6 +95,12 @@ Administrators can send `POST /api/events/:id/add-seats` with a positive integer
 
 Invalid IDs or quantities return `400`. Missing or deleted events return `404`. An addition that would raise availability above 2,147,483,647 returns `409`.
 
+### Delete an event
+
+Administrators can send `DELETE /api/events/:id`. A successful request records a deletion timestamp and returns `204` with an empty body. An invalid UUID returns `400`. Missing or already-deleted events return `404`.
+
+Deleted events disappear from listings and search. PostgreSQL rejects new bookings for a deleted event, including changes that move a booking to it. The event and its existing bookings are retained for history, with their seat counts and booking totals preserved.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.

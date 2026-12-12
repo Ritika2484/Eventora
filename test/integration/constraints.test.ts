@@ -115,6 +115,39 @@ it('allows a booking for an existing user and event', async () => {
   });
 });
 
+it('rejects a new booking for a soft-deleted event', async () => {
+  await withRolledBackFixtures(async (db) => {
+    const userId = await insertUser(db);
+    const eventId = await insertEvent(db);
+    await db.$executeRaw`
+      UPDATE events SET deleted_at = CURRENT_TIMESTAMP
+      WHERE id = ${eventId}::uuid
+    `;
+
+    await expect(insertBooking(db, userId, eventId)).rejects.toMatchObject(
+      postgresError('23514'),
+    );
+  });
+});
+
+it('rejects moving an existing booking to a soft-deleted event', async () => {
+  await withRolledBackFixtures(async (db) => {
+    const userId = await insertUser(db);
+    const eventId = await insertEvent(db);
+    const deletedEventId = await insertEvent(db);
+    await insertBooking(db, userId, eventId);
+    await db.$executeRaw`
+      UPDATE events SET deleted_at = CURRENT_TIMESTAMP
+      WHERE id = ${deletedEventId}::uuid
+    `;
+
+    await expect(db.$executeRaw`
+      UPDATE bookings SET event_id = ${deletedEventId}::uuid
+      WHERE event_id = ${eventId}::uuid
+    `).rejects.toMatchObject(postgresError('23514'));
+  });
+});
+
 it('rejects a booking for a missing user', async () => {
   await withRolledBackFixtures(async (db) => {
     const eventId = await insertEvent(db);

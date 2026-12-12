@@ -5,6 +5,7 @@ import { withErrorMessages } from '../http/errors.js';
 import { validateBody } from '../http/validate-body.js';
 import { createEvent } from './event-creation.controller.js';
 import { createEventSchema } from './event-creation.validation.js';
+import { deleteEvent } from './event-deletion.controller.js';
 import { listEvents, searchEvents } from './event-listing.controller.js';
 import { addSeats } from './event-seats.controller.js';
 import { addSeatsSchema } from './event-seats.validation.js';
@@ -15,6 +16,7 @@ export const eventsRouter = Router();
 
 eventsRouter.get('/', requireAuth, listEvents);
 eventsRouter.get('/search', requireAuth, searchEvents);
+eventsRouter.delete('/:id', requireAuth, requireAdmin, deleteEvent);
 
 eventsRouter.post(
   '/',

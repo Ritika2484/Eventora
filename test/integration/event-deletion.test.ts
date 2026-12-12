@@ -181,3 +181,19 @@ it('returns 404 for a nonexistent event', async () => {
   expect(response.status).toBe(404);
   expect(response.body).toEqual({ error: 'Event not found.' });
 });
+
+it('returns 404 for an already-deleted event and preserves its deletion timestamp', async () => {
+  const { event, bookings } = await bookedEventFixture();
+  const deleted = await prisma.event.update({
+    where: { id: event.id },
+    data: { deletedAt: new Date() },
+  });
+
+  const response = await deleteEvent(event.id);
+
+  expect(response.status).toBe(404);
+  await expect(
+    prisma.event.findUnique({ where: { id: event.id } }),
+  ).resolves.toEqual(deleted);
+  await expectBookingHistory(event.id, bookings);
+});
