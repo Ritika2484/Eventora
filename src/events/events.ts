@@ -6,6 +6,8 @@ import { validateBody } from '../http/validate-body.js';
 import { createEvent } from './event-creation.controller.js';
 import { createEventSchema } from './event-creation.validation.js';
 import { listEvents, searchEvents } from './event-listing.controller.js';
+import { updateEvent } from './event-update.controller.js';
+import { updateEventSchema } from './event-update.validation.js';
 
 export const eventsRouter = Router();
 
@@ -23,4 +25,17 @@ eventsRouter.post(
   json(),
   validateBody(createEventSchema, 'Invalid event details.'),
   createEvent,
+);
+
+eventsRouter.put(
+  '/:id',
+  requireAuth,
+  requireAdmin,
+  withErrorMessages({
+    invalidRequest: 'Invalid event request.',
+    serverError: 'Event update failed.',
+  }),
+  json(),
+  validateBody(updateEventSchema, 'Invalid event details.'),
+  updateEvent,
 );

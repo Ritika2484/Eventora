@@ -83,6 +83,12 @@ Supply one non-blank `search` value. Missing, blank, or repeated values return `
 
 Administrators can supply an optional `venue` string when creating an event with `POST /api/events`.
 
+### Update an event
+
+Administrators can send `PUT /api/events/:id` with one or more of `code`, `title`, `venue`, `category`, `startsAt`, and `ticketPrice`. A successful update returns `200` with the public event fields. Existing booking totals and seat counts are preserved.
+
+Invalid IDs and payloads return `400`, including requests with inventory or booking fields. Missing or deleted events return `404`. Duplicate event codes return `409`.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.

@@ -94,7 +94,7 @@ function updateEvent(
   changes: object,
   token: string | null = adminToken,
 ) {
-  const update = request(app).patch(`/api/events/${eventId}`);
+  const update = request(app).put(`/api/events/${eventId}`);
   if (token !== null) {
     update.set('Authorization', `Bearer ${token}`);
   }
@@ -171,15 +171,55 @@ it('returns 409 for a code used by another event and preserves both events and r
 });
 
 it('returns 404 for a nonexistent event and creates no event', async () => {
-  const { id, ...changes } = eventFixture();
+  const { id, code, title, venue, category, startsAt, ticketPrice } =
+    eventFixture();
 
-  const response = await updateEvent(id, changes);
+  const response = await updateEvent(id, {
+    code,
+    title,
+    venue,
+    category,
+    startsAt,
+    ticketPrice,
+  });
 
   expect(response.status).toBe(404);
   expect(response.body).toEqual({ error: 'Event not found.' });
   await expect(
-    prisma.event.findFirst({ where: { OR: [{ id }, { code: changes.code }] } }),
+    prisma.event.findFirst({ where: { OR: [{ id }, { code }] } }),
   ).resolves.toBeNull();
+});
+
+it('returns 404 for a deleted event and preserves its reservations', async () => {
+  const { event, bookings } = await createBookedEvent();
+  const deleted = await prisma.event.update({
+    where: { id: event.id },
+    data: { deletedAt: new Date() },
+  });
+
+  const response = await updateEvent(event.id, {
+    title: 'Updated deleted event',
+  });
+
+  expect(response.status).toBe(404);
+  await expectEventAndBookingsIntact(deleted, bookings);
+});
+
+it('returns 400 for an invalid event ID', async () => {
+  const response = await updateEvent('not-a-uuid', {
+    title: 'Updated concert',
+  });
+
+  expect(response.status).toBe(400);
+});
+
+it('returns 400 for an empty update', async () => {
+  const { event, bookings } = await createBookedEvent();
+
+  const response = await updateEvent(event.id, {});
+
+  expect(response.status).toBe(400);
+  await expectEventAndBookingsIntact(event, bookings);
 });
 
 it.each([
@@ -207,7 +247,11 @@ it.each([
     reason: 'a negative available seat count',
     changes: { availableSeats: -1 },
   },
-  { reason: 'reservation data in the event patch', changes: { bookings: [] } },
+  {
+    reason: 'a direct increase to available seats',
+    changes: { availableSeats: 25 },
+  },
+  { reason: 'reservation data in the event update', changes: { bookings: [] } },
 ])(
   'rejects $reason and preserves the event and reservations',
   async ({ changes }) => {
