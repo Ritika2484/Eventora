@@ -10,59 +10,72 @@ export async function reserveTickets(
   userId: string,
   quantity: number,
 ) {
+  const prisma = getPrisma();
+  const activeEvent = { id: eventId, deletedAt: null };
   try {
-    return await getPrisma().$transaction(async (transaction) => {
-      const now = new Date();
-      const activeEvent = { id: eventId, deletedAt: null };
-      const [event] = await transaction.event.updateManyAndReturn({
-        where: {
-          ...activeEvent,
-          startsAt: { gt: now },
-          availableSeats: { gte: quantity },
-        },
-        data: { availableSeats: { decrement: quantity } },
-        select: { availableSeats: true, ticketPrice: true },
-      });
-
-      if (!event) {
-        const existingEvent = await transaction.event.findUnique({
-          where: activeEvent,
-          select: { startsAt: true },
+    const result = await prisma.$transaction(
+      async (transaction) => {
+        const now = new Date();
+        const [event] = await transaction.event.updateManyAndReturn({
+          where: {
+            ...activeEvent,
+            startsAt: { gt: now },
+            availableSeats: { gte: quantity },
+          },
+          data: { availableSeats: { decrement: quantity } },
+          select: { availableSeats: true, ticketPrice: true },
         });
-        if (!existingEvent) {
-          return { status: 'not-found' } as const;
+
+        if (!event) {
+          return { status: 'not-reserved', checkedAt: now } as const;
         }
-        if (!existingEvent.startsAt) {
-          return { status: 'unscheduled' } as const;
+
+        const totalPrice = event.ticketPrice.mul(quantity);
+        if (totalPrice.gt(maximumBookingTotal)) {
+          throw new BookingTotalLimitError();
         }
+
+        const booking = await transaction.booking.create({
+          data: { eventId, userId, quantity, totalPrice },
+          select: {
+            id: true,
+            eventId: true,
+            userId: true,
+            quantity: true,
+            totalPrice: true,
+            createdAt: true,
+          },
+        });
         return {
-          status:
-            existingEvent.startsAt <= now ? 'started' : 'insufficient-seats',
+          status: 'booked',
+          booking,
+          availableSeats: event.availableSeats,
         } as const;
-      }
+      },
+      {
+        // PostgreSQL rechecks the update predicates after a competing writer commits.
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
+    );
 
-      const totalPrice = event.ticketPrice.mul(quantity);
-      if (totalPrice.gt(maximumBookingTotal)) {
-        throw new BookingTotalLimitError();
-      }
+    if (result.status === 'booked') {
+      return result;
+    }
 
-      const booking = await transaction.booking.create({
-        data: { eventId, userId, quantity, totalPrice },
-        select: {
-          id: true,
-          eventId: true,
-          userId: true,
-          quantity: true,
-          totalPrice: true,
-          createdAt: true,
-        },
-      });
-      return {
-        status: 'booked',
-        booking,
-        availableSeats: event.availableSeats,
-      } as const;
+    const event = await prisma.event.findUnique({
+      where: activeEvent,
+      select: { startsAt: true },
     });
+    if (!event) {
+      return { status: 'not-found' } as const;
+    }
+    if (!event.startsAt) {
+      return { status: 'unscheduled' } as const;
+    }
+    return {
+      status:
+        event.startsAt <= result.checkedAt ? 'started' : 'insufficient-seats',
+    } as const;
   } catch (error) {
     if (error instanceof BookingTotalLimitError) {
       return { status: 'total-limit' } as const;
