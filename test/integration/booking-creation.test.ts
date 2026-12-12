@@ -8,9 +8,11 @@ import { getPrisma } from '../../src/db.js';
 const prisma = getPrisma();
 const userId = randomUUID();
 const eventIds: string[] = [];
+const bookingTime = new Date('2030-06-15T12:00:00.000Z');
 let token: string;
 
 beforeAll(async () => {
+  vi.setSystemTime(bookingTime);
   vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
   await prisma.user.create({
     data: { id: userId, email: `booking-${userId}@example.test` },
@@ -26,6 +28,7 @@ afterAll(async () => {
       prisma.user.deleteMany({ where: { id: userId } }),
     ]);
   } finally {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     await prisma.$disconnect();
   }
@@ -35,6 +38,7 @@ async function createTestEvent(
   overrides: {
     availableSeats?: number;
     ticketPrice?: string;
+    startsAt?: Date;
     deletedAt?: Date;
   } = {},
 ) {
@@ -186,16 +190,47 @@ it('restores seats when PostgreSQL rejects a booking for a missing user', async 
   });
 });
 
-it('rejects a booking for a deleted event', async () => {
-  const eventId = await createTestEvent({ deletedAt: new Date() });
+it.each([
+  { scenario: 'in the past', startsAt: new Date(bookingTime.getTime() - 1) },
+  { scenario: 'at the current time', startsAt: bookingTime },
+])(
+  'rejects a booking for an event starting $scenario',
+  async ({ startsAt }) => {
+    const eventId = await createTestEvent({ startsAt });
+
+    const response = await bookTickets(eventId, 2);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ error: 'Event has already started.' });
+    expect(await readBookingState(eventId)).toEqual({
+      availableSeats: 10,
+      bookings: [],
+    });
+  },
+);
+
+it('rejects a booking for a deleted event that has yet to start', async () => {
+  const eventId = await createTestEvent({ deletedAt: bookingTime });
 
   const response = await bookTickets(eventId, 2);
 
   expect(response.status).toBe(404);
+  expect(response.body).toEqual({ error: 'Event not found.' });
   expect(await readBookingState(eventId)).toEqual({
     availableSeats: 10,
     bookings: [],
   });
+});
+
+it('rejects a booking for a nonexistent event', async () => {
+  const eventId = randomUUID();
+  eventIds.push(eventId);
+
+  const response = await bookTickets(eventId, 2);
+
+  expect(response.status).toBe(404);
+  expect(response.body).toEqual({ error: 'Event not found.' });
+  expect(await prisma.booking.count({ where: { eventId } })).toBe(0);
 });
 
 it('restores seats when the total exceeds the database price range', async () => {
