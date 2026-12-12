@@ -16,7 +16,7 @@ npm start
 
 The server defaults to port 3000. Set the `PORT` environment variable to use a different port.
 
-The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The build generates the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
+The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The development install and backend build generate the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
 
 ## Seed sample data
 
@@ -34,6 +34,8 @@ The React app lives in the [`frontend`](frontend/) npm workspace. Run these comm
 
 ```sh
 npm run dev --workspace frontend
+npm run lint --workspace frontend
+npm run typecheck --workspace frontend
 npm test --workspace frontend
 npm run build --workspace frontend
 ```
@@ -55,10 +57,9 @@ Use `npm run test:watch` during development and `npm run format` to apply format
 
 ## Run integration tests
 
-Generate the Prisma client first if you have not run a build. Run these commands from the project root with `.env` configured.
+Run these commands from the project root after `npm ci` with `.env` configured.
 
 ```sh
-npm run db:generate
 docker compose up --wait db-test
 npm run db:migrate:test
 npm run test:integration

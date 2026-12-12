@@ -10,6 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "postinstall": "node scripts/generate-prisma-client.mjs",
     "prebuild": "npm run db:generate",
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/server.js",
