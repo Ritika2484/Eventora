@@ -1,0 +1,64 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import app from '../src/app.js';
+import { signAccessToken } from '../src/auth/jwt.js';
+
+const databaseOperation = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error(
+      'An invalid booking must be rejected before database operations.',
+    );
+  }),
+);
+
+vi.mock('../src/db.js', () => {
+  const model = new Proxy({}, { get: () => databaseOperation });
+  const client = new Proxy(
+    {},
+    {
+      get: (_target, property) =>
+        typeof property === 'string' && property.startsWith('$')
+          ? databaseOperation
+          : model,
+    },
+  );
+
+  return { getPrisma: () => client };
+});
+
+const eventId = randomUUID();
+let token: string;
+
+beforeAll(async () => {
+  vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
+  token = await signAccessToken(randomUUID());
+});
+
+beforeEach(() => {
+  databaseOperation.mockClear();
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+it.each([
+  { reason: 'zero', body: { quantity: 0 } },
+  { reason: 'negative', body: { quantity: -2 } },
+  { reason: 'fractional', body: { quantity: 1.5 } },
+  { reason: 'missing', body: {} },
+  { reason: 'non-numeric', body: { quantity: 'many' } },
+  { reason: 'a numeric string', body: { quantity: '2' } },
+])(
+  'rejects a ticket quantity that is $reason before any database operation',
+  async ({ body }) => {
+    const response = await request(app)
+      .post('/api/bookings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ eventId, ...body });
+
+    expect(databaseOperation).not.toHaveBeenCalled();
+    expect(response.status).toBe(400);
+  },
+);
