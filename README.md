@@ -63,6 +63,14 @@ For example, `GET /api/events?page=1&limit=1` can return the following response 
 
 The server fetches up to `limit + 1` rows in one query to determine `hasMore`. A page past the final result returns `{"events": [], "hasMore": false}`. Invalid pagination values, including an offset outside the safe integer range, return `400` with `{"error": "Invalid event pagination."}`.
 
+### Search events
+
+`GET /api/events/search?search=recital` uses the same bearer authentication, event fields, ordering, and optional pagination as `GET /api/events`. It returns upcoming, non-deleted events whose title or venue contains the search text, ignoring case.
+
+Supply one non-blank `search` value. Missing, blank, or repeated values return `400`. A search with no matches returns an empty list, with `hasMore` set to `false` when pagination is enabled.
+
+Administrators can supply an optional `venue` string when creating an event with `POST /api/events`.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.

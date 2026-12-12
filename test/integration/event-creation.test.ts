@@ -75,11 +75,14 @@ async function expectEventNotStored({ code, title }: EventInput) {
   ).resolves.toBeNull();
 }
 
-it.each([24, 0])(
-  'creates and persists an event with %i seats for an administrator',
-  async (availableSeats) => {
+it.each([
+  { availableSeats: 24, venue: ' Riverside Hall ' },
+  { availableSeats: 0, venue: undefined },
+])(
+  'creates and persists an event with $availableSeats seats for an administrator',
+  async ({ availableSeats, venue }) => {
     const input = eventInput(availableSeats);
-    const response = await createEvent(input);
+    const response = await createEvent({ ...input, venue });
 
     expect(response.status).toBe(201);
     const event = await prisma.event.findUniqueOrThrow({
@@ -89,6 +92,7 @@ it.each([24, 0])(
     expect(event).toMatchObject({
       code: input.code,
       title: input.title,
+      venue: venue?.trim() ?? null,
       startsAt: new Date(input.startsAt),
       availableSeats: input.availableSeats,
     });

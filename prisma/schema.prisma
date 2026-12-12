@@ -31,6 +31,7 @@ model Event {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code           String    @unique
   title          String?
+  venue          String?
   startsAt       DateTime? @map("starts_at") @db.Timestamptz(3)
   /// The initial migration enforces a minimum of zero.
   availableSeats Int       @map("available_seats")

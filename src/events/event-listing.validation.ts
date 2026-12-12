@@ -11,3 +11,9 @@ export const eventPaginationSchema = z
   .refine(({ offset }) => Number.isSafeInteger(offset));
 
 export type EventPagination = z.infer<typeof eventPaginationSchema>;
+
+export const eventSearchSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((search) => !search.includes('\0'));

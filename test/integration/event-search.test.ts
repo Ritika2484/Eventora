@@ -59,9 +59,9 @@ afterAll(async () => {
   }
 });
 
-function listEvents() {
+function searchEvents() {
   return request(app)
-    .get('/api/events')
+    .get('/api/events/search')
     .set('Authorization', `Bearer ${token}`);
 }
 
@@ -72,8 +72,16 @@ function expectEventIds(response: Response, ids: string[]) {
   expect(events.map(({ id }) => id)).toEqual(ids);
 }
 
+it('requires authentication to search events', async () => {
+  const response = await request(app)
+    .get('/api/events/search')
+    .query({ search: titleTerm });
+
+  expect(response.status).toBe(401);
+});
+
 it('matches a name fragment case-insensitively and lists only upcoming, non-deleted matches', async () => {
-  const response = await listEvents().query({
+  const response = await searchEvents().query({
     search: titleTerm.toUpperCase(),
   });
 
@@ -84,28 +92,33 @@ it('matches a venue fragment case-insensitively alongside a name match', async (
   const term = `Juniper-${randomUUID()}`;
   const venueMatch = eventFixture('String quartet', 2);
   const nameMatch = eventFixture(`Evening ${term} Concert`, 3);
-  await prisma.event.createMany({ data: [venueMatch, nameMatch] });
-  const updated = await prisma.$executeRaw`
-    UPDATE "events" SET "venue" = ${`North ${term} Hall`}
-    WHERE "id" = ${venueMatch.id}::uuid
-  `;
-  expect(updated).toBe(1);
+  await prisma.event.createMany({
+    data: [{ ...venueMatch, venue: `North ${term} Hall` }, nameMatch],
+  });
 
-  const response = await listEvents().query({ search: term.toLowerCase() });
+  const response = await searchEvents().query({ search: term.toLowerCase() });
 
   expectEventIds(response, [venueMatch.id, nameMatch.id]);
 });
 
 it('returns an empty array when no event matches', async () => {
-  const response = await listEvents().query({
+  const response = await searchEvents().query({
     search: `Unmatched-${randomUUID()}`,
   });
 
   expectEventIds(response, []);
 });
 
+it('treats SQL wildcard characters as literal search text', async () => {
+  const response = await searchEvents().query({
+    search: `${titleTerm}_Concert`,
+  });
+
+  expectEventIds(response, []);
+});
+
 it('filters events before paginating and calculating hasMore', async () => {
-  const response = await listEvents().query({
+  const response = await searchEvents().query({
     search: titleTerm.toUpperCase(),
     limit: 2,
   });
@@ -118,11 +131,13 @@ it('filters events before paginating and calculating hasMore', async () => {
 });
 
 it.each([
+  { reason: 'missing', query: '' },
   { reason: 'empty', query: 'search=' },
   { reason: 'whitespace-only', query: 'search=%20%09%20' },
   { reason: 'repeated', query: 'search=first&search=second' },
+  { reason: 'null-byte', query: 'search=test%00' },
 ])('returns 400 for a $reason search parameter', async ({ query }) => {
-  const response = await listEvents().query(query);
+  const response = await searchEvents().query(query);
 
   expect(response.status).toBe(400);
 });
