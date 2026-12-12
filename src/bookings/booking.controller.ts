@@ -5,16 +5,20 @@ import { sendUnauthorized } from '../auth/auth-errors.js';
 import { eventIdSchema } from '../events/event-fields.validation.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { sendError } from '../http/errors.js';
-import { findBookingsForUser, reserveTickets } from './booking.service.js';
+import {
+  cancelBooking,
+  findBookingsForUser,
+  reserveTickets,
+} from './booking.service.js';
 import type {
   BookingRequest,
   EventBookingRequest,
 } from './booking.validation.js';
 
-const userIdSchema = z.uuid();
+const uuidSchema = z.uuid();
 
 function requireBookingUserId(response: Response) {
-  const result = userIdSchema.safeParse(response.locals.userId);
+  const result = uuidSchema.safeParse(response.locals.userId);
   if (result.success) {
     return result.data;
   }
@@ -72,6 +76,43 @@ export const listMyBookings: RequestHandler = async (_request, response) => {
 
   const bookings = await findBookingsForUser(userId);
   response.json(bookings.map(serializeBooking));
+};
+
+export const cancelMyBooking: RequestHandler = async (request, response) => {
+  const userId = requireBookingUserId(response);
+  if (userId === null) {
+    return;
+  }
+
+  const bookingId = uuidSchema.safeParse(request.params.id);
+  if (!bookingId.success) {
+    return sendError(response, 400, 'Invalid booking ID.');
+  }
+
+  const result = await cancelBooking(bookingId.data, userId);
+  switch (result.status) {
+    case 'not-found':
+      return sendError(response, 404, 'Booking not found.');
+    case 'already-cancelled':
+      return sendError(response, 409, 'Booking has already been cancelled.');
+    case 'quantity-unavailable':
+      return sendError(
+        response,
+        409,
+        'Booking has no recorded ticket quantity.',
+      );
+    case 'seat-limit':
+      return sendError(response, 409, 'Seat availability limit exceeded.');
+    case 'started':
+      return sendError(response, 409, 'Event has already started.');
+    case 'unscheduled':
+      return sendError(response, 409, 'Event has no scheduled start.');
+    case 'cancelled':
+      response.json({
+        booking: serializeBooking(result.booking),
+        availableSeats: result.availableSeats,
+      });
+  }
 };
 
 export const bookEvent: RequestHandler<

@@ -1,0 +1,8 @@
+BEGIN;
+
+CREATE TYPE "booking_status" AS ENUM ('CONFIRMED', 'CANCELLED');
+
+ALTER TABLE "bookings"
+ADD COLUMN "status" "booking_status" NOT NULL DEFAULT 'CONFIRMED';
+
+COMMIT;

@@ -1,6 +1,6 @@
 import { getPrisma } from '../db.js';
 
-const maximumAvailableSeats = 2 ** 31 - 1;
+export const maximumAvailableSeats = 2 ** 31 - 1;
 
 export async function addSeatsToEvent(id: string, quantity: number) {
   const prisma = getPrisma();

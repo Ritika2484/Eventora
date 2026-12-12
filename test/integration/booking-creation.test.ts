@@ -75,6 +75,12 @@ function bookTickets(eventId: string, quantity: number, accessToken = token) {
     .send({ quantity });
 }
 
+function cancelBooking(bookingId: string, accessToken = token) {
+  return request(app)
+    .post(`/api/bookings/${bookingId}/cancel`)
+    .set('Authorization', `Bearer ${accessToken}`);
+}
+
 async function readBookingState(eventId: string) {
   const [event, bookings] = await Promise.all([
     prisma.event.findUniqueOrThrow({
@@ -178,13 +184,27 @@ it('cancels a confirmed booking before the event starts and restores exactly its
   if (!booking) {
     throw new Error('Expected a booking for the signed-in user.');
   }
-  expect(booking.quantity).toBe(reservedQuantity);
+  expect(booking).toMatchObject({
+    status: 'CONFIRMED',
+    quantity: reservedQuantity,
+  });
 
-  const response = await request(app)
-    .post(`/api/bookings/${booking.id}/cancel`)
-    .set('Authorization', `Bearer ${token}`);
+  const otherUserResponse = await cancelBooking(booking.id, otherToken);
+  expect(otherUserResponse.status).toBe(404);
+  await expect(readBookingState(eventId)).resolves.toEqual(before);
+
+  const response = await cancelBooking(booking.id);
 
   expect(response.status).toBe(200);
+  expect(response.body).toEqual({
+    booking: {
+      ...booking,
+      status: 'CANCELLED',
+      totalPrice: booking.totalPrice.toFixed(2),
+      createdAt: booking.createdAt.toISOString(),
+    },
+    availableSeats: before.availableSeats + reservedQuantity,
+  });
   const after = await readBookingState(eventId);
   expect(after.availableSeats).toBe(before.availableSeats + reservedQuantity);
   expect(after.bookings).toHaveLength(2);
@@ -200,6 +220,55 @@ it('cancels a confirmed booking before the event starts and restores exactly its
     status: 'CONFIRMED',
     quantity: 2,
   });
+});
+
+it('restores seats only once when two requests cancel the same booking', async () => {
+  const eventId = await createTestEvent();
+  expect((await bookTickets(eventId, 3)).status).toBe(201);
+  const {
+    bookings: [booking],
+  } = await readBookingState(eventId);
+
+  const responses = await Promise.all([
+    cancelBooking(booking.id),
+    cancelBooking(booking.id),
+  ]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+  expect(await readBookingState(eventId)).toMatchObject({
+    availableSeats: 10,
+    bookings: [{ id: booking.id, status: 'CANCELLED' }],
+  });
+});
+
+it('rolls back the cancellation and seat restoration at the event start time', async () => {
+  const eventId = await createTestEvent();
+  expect((await bookTickets(eventId, 3)).status).toBe(201);
+  await prisma.event.update({
+    where: { id: eventId },
+    data: { startsAt: bookingTime },
+  });
+  const before = await readBookingState(eventId);
+
+  const response = await cancelBooking(before.bookings[0].id);
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({ error: 'Event has already started.' });
+  await expect(readBookingState(eventId)).resolves.toEqual(before);
+});
+
+it('preserves legacy bookings with an unknown ticket quantity', async () => {
+  const eventId = await createTestEvent({ availableSeats: 7 });
+  const booking = await prisma.booking.create({ data: { eventId, userId } });
+  const before = await readBookingState(eventId);
+
+  const response = await cancelBooking(booking.id);
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({
+    error: 'Booking has no recorded ticket quantity.',
+  });
+  await expect(readBookingState(eventId)).resolves.toEqual(before);
 });
 
 it('prevents two concurrent bookings from reserving more seats than are available', async () => {

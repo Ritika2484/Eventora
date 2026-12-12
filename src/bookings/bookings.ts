@@ -4,6 +4,7 @@ import { withErrorMessages } from '../http/errors.js';
 import { validateBody } from '../http/validate-body.js';
 import {
   bookEvent,
+  cancelMyBooking,
   createBooking,
   listMyBookings,
 } from './booking.controller.js';
@@ -15,6 +16,7 @@ import {
 export const bookingsRouter = Router();
 
 bookingsRouter.get('/me', requireAuth, listMyBookings);
+bookingsRouter.post('/:id/cancel', requireAuth, cancelMyBooking);
 
 const invalidBookingRequest = 'Invalid booking request.';
 const bookingRequestMiddleware = [

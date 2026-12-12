@@ -109,6 +109,12 @@ Invalid IDs or request bodies return `400`. Missing or deleted events return `40
 
 Each record contains `id`, `quantity`, `totalPrice`, `createdAt`, and an `event` with `id`, `title`, and `startsAt`. The original booking total is a string with two decimal places. Legacy bookings can have `null` for `quantity`, and unscheduled events can have `null` for `startsAt`.
 
+### Cancel a booking
+
+The owner can send `POST /api/bookings/:id/cancel` with a bearer token before the event starts. The transaction changes a `CONFIRMED` booking to `CANCELLED` and restores its reserved seats. Success returns `200` with the updated `booking` and `availableSeats`. The booking includes `status` and retains its original quantity and total.
+
+An invalid ID returns `400`. Missing bookings and bookings belonging to another user return `404`. An already-cancelled booking, a booking without a recorded quantity, an event without a future start time, or inventory that cannot accommodate the restored seats returns `409`.
+
 ### Delete an event
 
 Administrators can send `DELETE /api/events/:id`. A successful request records a deletion timestamp and returns `204` with an empty body. An invalid UUID returns `400`. Missing or already-deleted events return `404`.
