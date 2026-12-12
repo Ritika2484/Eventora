@@ -19,15 +19,6 @@ const bookingTransactionOptions = {
 
 class BookingTotalLimitError extends Error {}
 
-class BookingCancellationError extends Error {
-  constructor(
-    readonly reason:
-      'quantity-unavailable' | 'seat-limit' | 'started' | 'unscheduled',
-  ) {
-    super(reason);
-  }
-}
-
 export function findBookingsForUser(userId: string) {
   return getPrisma().booking.findMany({
     where: { userId },
@@ -118,54 +109,59 @@ export async function reserveTickets(
 export async function cancelBooking(bookingId: string, userId: string) {
   const prisma = getPrisma();
   const ownedBooking = { id: bookingId, userId };
-  const result = await prisma
-    .$transaction(async (transaction) => {
-      const [booking] = await transaction.booking.updateManyAndReturn({
-        where: { ...ownedBooking, status: BookingStatus.CONFIRMED },
-        data: { status: BookingStatus.CANCELLED },
-        select: { ...bookingRecordSelect, status: true },
-      });
-      if (!booking) {
-        return { status: 'not-cancelled' } as const;
-      }
+  const result = await prisma.$transaction(async (transaction) => {
+    const [reservation] = await transaction.$queryRaw<
+      {
+        eventId: string;
+        quantity: number | null;
+        availableSeats: number;
+        startsAt: Date | null;
+      }[]
+    >`
+      SELECT booking."event_id" AS "eventId", booking."quantity",
+             event."available_seats" AS "availableSeats", event."starts_at" AS "startsAt"
+      FROM "bookings" AS booking
+      JOIN "events" AS event ON event."id" = booking."event_id"
+      WHERE booking."id" = ${bookingId}::uuid
+        AND booking."user_id" = ${userId}::uuid
+        AND booking."status" = ${BookingStatus.CONFIRMED}::"booking_status"
+      FOR NO KEY UPDATE OF booking, event
+    `;
+    if (!reservation) {
+      return { status: 'not-cancelled' } as const;
+    }
 
-      const { quantity } = booking;
-      if (quantity === null) {
-        throw new BookingCancellationError('quantity-unavailable');
-      }
+    const { eventId, quantity, availableSeats, startsAt } = reservation;
+    if (quantity === null) {
+      return { status: 'quantity-unavailable' } as const;
+    }
+    if (availableSeats > maximumAvailableSeats - quantity) {
+      return { status: 'seat-limit' } as const;
+    }
+    if (startsAt === null) {
+      return { status: 'unscheduled' } as const;
+    }
+    // Evaluate the cutoff after any wait for the event row lock.
+    if (startsAt <= new Date()) {
+      return { status: 'started' } as const;
+    }
 
-      const [event] = await transaction.event.updateManyAndReturn({
-        where: {
-          id: booking.eventId,
-          availableSeats: { lte: maximumAvailableSeats - quantity },
-        },
-        data: { availableSeats: { increment: quantity } },
-        select: { availableSeats: true, startsAt: true },
-      });
-      if (!event) {
-        throw new BookingCancellationError('seat-limit');
-      }
-
-      // Check the start time with the event row locked by the update.
-      if (event.startsAt === null) {
-        throw new BookingCancellationError('unscheduled');
-      }
-      if (event.startsAt <= new Date()) {
-        throw new BookingCancellationError('started');
-      }
-
-      return {
-        status: 'cancelled',
-        booking,
-        availableSeats: event.availableSeats,
-      } as const;
-    }, bookingTransactionOptions)
-    .catch((error: unknown) => {
-      if (error instanceof BookingCancellationError) {
-        return { status: error.reason } as const;
-      }
-      throw error;
+    const booking = await transaction.booking.update({
+      where: ownedBooking,
+      data: { status: BookingStatus.CANCELLED },
+      select: { ...bookingRecordSelect, status: true },
     });
+    const event = await transaction.event.update({
+      where: { id: eventId },
+      data: { availableSeats: { increment: quantity } },
+      select: { availableSeats: true },
+    });
+    return {
+      status: 'cancelled',
+      booking,
+      availableSeats: event.availableSeats,
+    } as const;
+  }, bookingTransactionOptions);
 
   if (result.status !== 'not-cancelled') {
     return result;

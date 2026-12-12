@@ -241,7 +241,7 @@ it('restores seats only once when two requests cancel the same booking', async (
   });
 });
 
-it('rolls back the cancellation and seat restoration at the event start time', async () => {
+it('rejects cancellation at the event start time before writing the booking or inventory', async () => {
   const eventId = await createTestEvent();
   expect((await bookTickets(eventId, 3)).status).toBe(201);
   await prisma.event.update({
@@ -249,12 +249,45 @@ it('rolls back the cancellation and seat restoration at the event start time', a
     data: { startsAt: bookingTime },
   });
   const before = await readBookingState(eventId);
+  const bookingId = before.bookings[0].id;
+  const triggerName = Prisma.raw(
+    `"test_cancel_guard_${eventId.replaceAll('-', '')}"`,
+  );
+  const fixtureEventId = Prisma.raw(`'${eventId}'::uuid`);
+  const fixtureBookingId = Prisma.raw(`'${bookingId}'::uuid`);
 
-  const response = await cancelBooking(before.bookings[0].id);
+  await prisma.$executeRaw`
+    CREATE FUNCTION ${triggerName}() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'Cancellation attempted a write at the event start time';
+    END;
+    $$
+  `;
 
-  expect(response.status).toBe(409);
-  expect(response.body).toEqual({ error: 'Event has already started.' });
-  await expect(readBookingState(eventId)).resolves.toEqual(before);
+  try {
+    // Trigger DDL locks its table, so install each guard in its own transaction.
+    await prisma.$executeRaw`
+      CREATE TRIGGER ${triggerName} BEFORE UPDATE OF "available_seats" ON "events"
+      FOR EACH ROW WHEN (OLD."id" = ${fixtureEventId})
+      EXECUTE FUNCTION ${triggerName}()
+    `;
+    await prisma.$executeRaw`
+      CREATE TRIGGER ${triggerName} BEFORE UPDATE OF "status" ON "bookings"
+      FOR EACH ROW WHEN (OLD."id" = ${fixtureBookingId})
+      EXECUTE FUNCTION ${triggerName}()
+    `;
+
+    const response = await cancelBooking(bookingId);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({ error: 'Event has already started.' });
+    await expect(readBookingState(eventId)).resolves.toEqual(before);
+  } finally {
+    await prisma.$executeRaw`DROP TRIGGER IF EXISTS ${triggerName} ON "events"`;
+    await prisma.$executeRaw`DROP TRIGGER IF EXISTS ${triggerName} ON "bookings"`;
+    await prisma.$executeRaw`DROP FUNCTION ${triggerName}()`;
+  }
 });
 
 it('preserves legacy bookings with an unknown ticket quantity', async () => {
