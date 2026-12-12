@@ -2,19 +2,25 @@ import type { Request, RequestHandler, Response } from 'express';
 import { sendError } from '../http/errors.js';
 import { findUpcomingEvents } from './event-listing.service.js';
 import {
+  eventFiltersSchema,
   eventPaginationSchema,
   eventSearchSchema,
 } from './event-listing.validation.js';
 import { serializeEvent } from './event-response.js';
 
 async function sendUpcomingEvents(
-  request: Request,
+  query: Request['query'],
   response: Response,
   search?: string,
 ) {
-  const { page, limit } = request.query;
+  const filters = eventFiltersSchema.safeParse(query);
+  if (!filters.success) {
+    return sendError(response, 400, 'Invalid event filters.');
+  }
+
+  const { page, limit } = query;
   if (page === undefined && limit === undefined) {
-    const events = await findUpcomingEvents({ search });
+    const events = await findUpcomingEvents({ filters: filters.data, search });
     response.json(events.map(serializeEvent));
     return;
   }
@@ -25,6 +31,7 @@ async function sendUpcomingEvents(
   }
 
   const events = await findUpcomingEvents({
+    filters: filters.data,
     pagination: pagination.data,
     search,
   });
@@ -36,13 +43,14 @@ async function sendUpcomingEvents(
 }
 
 export const listEvents: RequestHandler = (request, response) =>
-  sendUpcomingEvents(request, response);
+  sendUpcomingEvents(request.query, response);
 
 export const searchEvents: RequestHandler = (request, response) => {
-  const search = eventSearchSchema.safeParse(request.query.search);
+  const query = request.query;
+  const search = eventSearchSchema.safeParse(query.search);
   if (!search.success) {
     return sendError(response, 400, 'Invalid event search.');
   }
 
-  return sendUpcomingEvents(request, response, search.data);
+  return sendUpcomingEvents(query, response, search.data);
 };

@@ -130,6 +130,45 @@ it('filters events before paginating and calculating hasMore', async () => {
   });
 });
 
+it('combines category, date and price filters with a paginated search', async () => {
+  const term = `Filtered-${randomUUID()}`;
+  const category = `concerts-${randomUUID()}`;
+  const match = eventFixture(`In range ${term} Concert`, 2);
+  await prisma.event.createMany({
+    data: [
+      { ...match, category },
+      { ...eventFixture(`Past ${term} Concert`, -1), category },
+      { ...eventFixture(`Late ${term} Concert`, 3), category },
+      {
+        ...eventFixture(`Other category ${term} Concert`, 1),
+        category: `${category}-other`,
+      },
+      {
+        ...eventFixture(`Lower price ${term} Concert`, 1),
+        category,
+        ticketPrice: '28.99',
+      },
+      { ...eventFixture('Unrelated concert', 1), category },
+    ],
+  });
+
+  const response = await searchEvents().query({
+    search: term,
+    category,
+    startDate: new Date(now - 2 * dayInMilliseconds).toISOString(),
+    endDate: match.startsAt.toISOString(),
+    minPrice: '29.00',
+    maxPrice: '29.50',
+    limit: 1,
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.body).toMatchObject({
+    events: [{ id: match.id }],
+    hasMore: false,
+  });
+});
+
 it.each([
   { reason: 'missing', query: '' },
   { reason: 'empty', query: 'search=' },

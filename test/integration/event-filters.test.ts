@@ -4,7 +4,6 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
 import { getPrisma } from '../../src/db.js';
-import { Prisma } from '../../src/generated/prisma/client.js';
 
 const prisma = getPrisma();
 const userId = randomUUID();
@@ -28,6 +27,7 @@ function eventFixture(title: string, startTime: number, ticketPrice: string) {
     id,
     code: id.replaceAll('-', '').slice(0, 12).toUpperCase(),
     title,
+    category,
     startsAt: new Date(startTime),
     availableSeats: 10,
     ticketPrice,
@@ -48,16 +48,22 @@ const aboveMaximum = eventFixture(
   start + 2 * hourInMilliseconds,
   '10.51',
 );
-const otherCategory = eventFixture(
-  'Different category',
-  start + 4 * hourInMilliseconds,
-  '10.00',
-);
-const uncategorized = eventFixture(
-  'Uncategorized event',
-  start + 5 * hourInMilliseconds,
-  '10.00',
-);
+const otherCategory = {
+  ...eventFixture(
+    'Different category',
+    start + 4 * hourInMilliseconds,
+    '10.00',
+  ),
+  category: differentCategory,
+};
+const uncategorized = {
+  ...eventFixture(
+    'Uncategorized event',
+    start + 5 * hourInMilliseconds,
+    '10.00',
+  ),
+  category: null,
+};
 const past = eventFixture('Past event', now - dayInMilliseconds, '10.00');
 const deleted = {
   ...eventFixture('Deleted event', start + 3 * hourInMilliseconds, '10.00'),
@@ -115,20 +121,6 @@ function expectMatchingFixtures(
   ).toEqual(expected.map(({ id }) => id));
 }
 
-async function assignFixtureCategories() {
-  const categorized = fixtures.filter(({ id }) => id !== uncategorized.id);
-  const ids = Prisma.join(categorized.map(({ id }) => Prisma.sql`${id}::uuid`));
-  const updated = await prisma.$executeRaw`
-    UPDATE "events"
-    SET "category" = CASE
-      WHEN "id" = ${otherCategory.id}::uuid THEN ${differentCategory}
-      ELSE ${category}
-    END
-    WHERE "id" IN (${ids})
-  `;
-  expect(updated).toBe(categorized.length);
-}
-
 it('returns events in the date range including both UTC boundaries', async () => {
   const response = await filterEvents(dateRange);
 
@@ -172,7 +164,6 @@ it('accepts a start date and a maximum price as independent bounds', async () =>
 });
 
 it('returns only upcoming, non-deleted events in the requested category', async () => {
-  await assignFixtureCategories();
   const response = await filterEvents({ category });
 
   expectMatchingFixtures(response, [
@@ -186,7 +177,6 @@ it('returns only upcoming, non-deleted events in the requested category', async 
 });
 
 it('returns only events that satisfy category, date, and price filters together', async () => {
-  await assignFixtureCategories();
   const response = await filterEvents({
     category,
     ...dateRange,

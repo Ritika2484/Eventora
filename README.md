@@ -63,6 +63,18 @@ For example, `GET /api/events?page=1&limit=1` can return the following response 
 
 The server fetches up to `limit + 1` rows in one query to determine `hasMore`. A page past the final result returns `{"events": [], "hasMore": false}`. Invalid pagination values, including an offset outside the safe integer range, return `400` with `{"error": "Invalid event pagination."}`.
 
+### Filter events
+
+Use any combination of these query parameters on `GET /api/events` or `GET /api/events/search`. All supplied filters apply before pagination.
+
+| Parameters             | Match                                                              |
+| ---------------------- | ------------------------------------------------------------------ |
+| `category`             | Exact category name                                                |
+| `startDate`, `endDate` | Inclusive start-time bounds as ISO 8601 timestamps with a timezone |
+| `minPrice`, `maxPrice` | Inclusive ticket-price bounds with up to two decimal places        |
+
+Each range bound is optional. Invalid values and reversed ranges return `400`. Administrators can supply an optional `category` when creating an event.
+
 ### Search events
 
 `GET /api/events/search?search=recital` uses the same bearer authentication, event fields, ordering, and optional pagination as `GET /api/events`. It returns upcoming, non-deleted events whose title or venue contains the search text, ignoring case.

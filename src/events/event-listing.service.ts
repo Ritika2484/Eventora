@@ -1,16 +1,28 @@
 import { getPrisma } from '../db.js';
-import type { EventPagination } from './event-listing.validation.js';
+import type {
+  EventFilters,
+  EventPagination,
+} from './event-listing.validation.js';
 import { publicEventSelect } from './event-response.js';
 
 type EventListingOptions = {
+  filters?: EventFilters;
   pagination?: EventPagination;
   search?: string;
 };
 
 export function findUpcomingEvents({
+  filters = {},
   pagination,
   search,
 }: EventListingOptions = {}) {
+  const { category, startDate, endDate, minPrice, maxPrice } = filters;
+  const now = new Date();
+  const earliestStart = startDate && startDate > now ? startDate : now;
+  const ticketPrice =
+    minPrice === undefined && maxPrice === undefined
+      ? undefined
+      : { gte: minPrice, lte: maxPrice };
   const match =
     search === undefined
       ? undefined
@@ -21,8 +33,10 @@ export function findUpcomingEvents({
 
   return getPrisma().event.findMany({
     where: {
-      startsAt: { gte: new Date() },
+      startsAt: { gte: earliestStart, lte: endDate },
       deletedAt: null,
+      category,
+      ticketPrice,
       ...(match && { OR: [{ title: match }, { venue: match }] }),
     },
     orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
