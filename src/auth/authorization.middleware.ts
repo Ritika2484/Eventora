@@ -1,7 +1,8 @@
 import type { RequestHandler } from 'express';
 import { getPrisma } from '../db.js';
 import type { UserRole } from '../generated/prisma/enums.js';
-import { sendError, sendUnauthorized } from './auth-errors.js';
+import { sendError } from '../http/errors.js';
+import { sendUnauthorized } from './auth-errors.js';
 
 export function requireRole(requiredRole: UserRole): RequestHandler {
   return async (_request, response, next) => {

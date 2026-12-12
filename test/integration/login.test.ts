@@ -51,7 +51,7 @@ function expectUnauthorized(response: Response, password: string) {
 
 it('returns a signed JWT and minimal user information for valid credentials', async () => {
   const { user, password, passwordHash } = await createLoginUser();
-  const response = await login(user.email, password);
+  const response = await login(` ${user.email.toUpperCase()} `, password);
 
   expect(response.status).toBe(200);
   const body = response.body as { token: string; user: unknown };

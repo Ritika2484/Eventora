@@ -57,7 +57,10 @@ async function expectRejectedRegistration(
 
 it('registers a normal user and keeps the password private', async () => {
   const input = credentials();
-  const response = await register(input);
+  const response = await register({
+    ...input,
+    email: ` ${input.email.toUpperCase()} `,
+  });
 
   expect(response.status).toBe(201);
   expect(response.text).not.toMatch(/"password"\s*:/i);

@@ -1,6 +1,17 @@
 import { json, Router } from 'express';
-import { handleLoginError, login } from './login.controller.js';
+import { withErrorMessages } from '../http/errors.js';
+import { validateBody } from '../http/validate-body.js';
+import { loginSchema } from './credentials.validation.js';
+import { login } from './login.controller.js';
 
 export const loginRouter = Router();
 
-loginRouter.post('/login', json(), login, handleLoginError);
+const invalidRequest = 'Invalid login request.';
+
+loginRouter.post(
+  '/login',
+  withErrorMessages({ invalidRequest, serverError: 'Login failed.' }),
+  json(),
+  validateBody(loginSchema, invalidRequest),
+  login,
+);

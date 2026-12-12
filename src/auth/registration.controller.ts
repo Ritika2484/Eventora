@@ -1,15 +1,15 @@
 import type { RequestHandler } from 'express';
-import { createAuthErrorHandler, sendError } from './auth-errors.js';
+import type { ParamsDictionary } from 'express-serve-static-core';
+import { sendError } from '../http/errors.js';
 import { registerUser } from './registration.service.js';
-import { registrationSchema } from './registration.validation.js';
+import type { RegistrationInput } from './registration.validation.js';
 
-export const register: RequestHandler = async (request, response) => {
-  const registration = registrationSchema.safeParse(request.body);
-  if (!registration.success) {
-    return sendError(response, 400, 'Invalid registration details.');
-  }
-
-  const result = await registerUser(registration.data);
+export const register: RequestHandler<
+  ParamsDictionary,
+  unknown,
+  RegistrationInput
+> = async (request, response) => {
+  const result = await registerUser(request.body);
   switch (result.status) {
     case 'forbidden':
       return sendError(
@@ -27,8 +27,3 @@ export const register: RequestHandler = async (request, response) => {
       response.status(201).json(result.user);
   }
 };
-
-export const handleRegistrationError = createAuthErrorHandler(
-  'Invalid registration request.',
-  'Registration failed.',
-);
