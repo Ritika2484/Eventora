@@ -165,6 +165,43 @@ it('books exactly the remaining seats and leaves zero availability', async () =>
   });
 });
 
+it('cancels a confirmed booking before the event starts and restores exactly its reserved seats', async () => {
+  const eventId = await createTestEvent({ availableSeats: 10 });
+  const reservedQuantity = 3;
+
+  expect((await bookTickets(eventId, reservedQuantity)).status).toBe(201);
+  expect((await bookTickets(eventId, 2, otherToken)).status).toBe(201);
+
+  const before = await readBookingState(eventId);
+  expect(before.availableSeats).toBe(5);
+  const booking = before.bookings.find((record) => record.userId === userId);
+  if (!booking) {
+    throw new Error('Expected a booking for the signed-in user.');
+  }
+  expect(booking.quantity).toBe(reservedQuantity);
+
+  const response = await request(app)
+    .post(`/api/bookings/${booking.id}/cancel`)
+    .set('Authorization', `Bearer ${token}`);
+
+  expect(response.status).toBe(200);
+  const after = await readBookingState(eventId);
+  expect(after.availableSeats).toBe(before.availableSeats + reservedQuantity);
+  expect(after.bookings).toHaveLength(2);
+  expect(
+    after.bookings.find((record) => record.id === booking.id),
+  ).toMatchObject({
+    status: 'CANCELLED',
+    quantity: reservedQuantity,
+  });
+  expect(
+    after.bookings.find((record) => record.userId === otherUserId),
+  ).toMatchObject({
+    status: 'CONFIRMED',
+    quantity: 2,
+  });
+});
+
 it('prevents two concurrent bookings from reserving more seats than are available', async () => {
   const eventId = await createTestEvent();
 
