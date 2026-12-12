@@ -1,6 +1,6 @@
-import { SignJWT } from 'jose';
 import { getPrisma } from '../db.js';
 import type { LoginInput } from './credentials.validation.js';
+import { signAccessToken } from './jwt.js';
 import { verifyPassword } from './password.js';
 
 export async function loginUser({ email, password }: LoginInput) {
@@ -12,17 +12,7 @@ export async function loginUser({ email, password }: LoginInput) {
   const matches = await verifyPassword(password, account?.passwordHash);
   if (!account || !matches) return null;
 
-  const secret = process.env.JWT_SECRET;
-  if (!secret?.trim() || Buffer.byteLength(secret, 'utf8') < 32) {
-    throw new Error('JWT_SECRET must be at least 32 bytes.');
-  }
-
-  const token = await new SignJWT({})
-    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-    .setSubject(account.id)
-    .setIssuedAt()
-    .setExpirationTime('1h')
-    .sign(Buffer.from(secret, 'utf8'));
+  const token = await signAccessToken(account.id);
 
   return {
     token,

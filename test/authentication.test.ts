@@ -3,12 +3,14 @@ import express, { type RequestHandler } from 'express';
 import { SignJWT } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { requireAuth } from '../src/auth/auth.middleware.js';
 
 const jwtSecret = randomBytes(32).toString('base64url');
 const userId = randomUUID();
 
 beforeAll(() => {
   vi.stubEnv('JWT_SECRET', jwtSecret);
+  vi.stubEnv('DATABASE_URL', undefined);
 });
 
 afterAll(() => {
@@ -18,19 +20,19 @@ afterAll(() => {
 function signToken({
   secret = jwtSecret,
   issuedAt = Math.floor(Date.now() / 1000),
+  includeExpiry = true,
 } = {}) {
-  return new SignJWT({})
+  const token = new SignJWT({})
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + 3600)
-    .sign(Buffer.from(secret, 'utf8'));
+    .setIssuedAt(issuedAt);
+  if (includeExpiry) {
+    token.setExpirationTime(issuedAt + 3600);
+  }
+  return token.sign(Buffer.from(secret, 'utf8'));
 }
 
-async function protectedApp() {
-  const { requireAuth } = await vi.importActual<{
-    requireAuth: RequestHandler;
-  }>('../src/auth/auth.middleware.js');
+function protectedApp() {
   const controller: RequestHandler = (_request, response) => {
     response.sendStatus(204);
   };
@@ -42,7 +44,7 @@ async function protectedApp() {
 }
 
 async function expectUnauthorized(authorization?: string) {
-  const { app, protectedController } = await protectedApp();
+  const { app, protectedController } = protectedApp();
   const protectedRequest = request(app).get('/protected');
   if (authorization !== undefined) {
     protectedRequest.set('Authorization', authorization);
@@ -78,8 +80,14 @@ it('rejects a signed but expired JWT before the protected controller', async () 
   await expectUnauthorized(`Bearer ${token}`);
 });
 
+it('rejects a signed JWT with no expiry before the protected controller', async () => {
+  const token = await signToken({ includeExpiry: false });
+
+  await expectUnauthorized(`Bearer ${token}`);
+});
+
 it('calls the protected controller once for a valid JWT', async () => {
-  const { app, protectedController } = await protectedApp();
+  const { app, protectedController } = protectedApp();
   const token = await signToken();
   const response = await request(app)
     .get('/protected')
@@ -87,4 +95,7 @@ it('calls the protected controller once for a valid JWT', async () => {
 
   expect(response.status).toBe(204);
   expect(protectedController).toHaveBeenCalledTimes(1);
+  const authenticatedUserId: unknown =
+    protectedController.mock.calls[0]?.[1].locals.userId;
+  expect(authenticatedUserId).toBe(userId);
 });
