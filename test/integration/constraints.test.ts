@@ -7,6 +7,13 @@ const prisma = getPrisma();
 
 afterAll(() => prisma.$disconnect());
 
+function postgresError(originalCode: string) {
+  return {
+    code: 'P2010',
+    meta: { driverAdapterError: { cause: { originalCode } } },
+  };
+}
+
 async function withRolledBackFixtures(
   run: (db: Prisma.TransactionClient) => Promise<void>,
 ) {
@@ -66,10 +73,9 @@ it('rejects a duplicate user email', async () => {
     const email = newEmail();
     await insertUser(db, email);
 
-    await expect(insertUser(db, email)).rejects.toMatchObject({
-      code: 'P2010',
-      meta: { code: '23505' },
-    });
+    await expect(insertUser(db, email)).rejects.toMatchObject(
+      postgresError('23505'),
+    );
   });
 });
 
@@ -78,10 +84,9 @@ it('rejects a duplicate event code', async () => {
     const code = newEventCode();
     await insertEvent(db, { code });
 
-    await expect(insertEvent(db, { code })).rejects.toMatchObject({
-      code: 'P2010',
-      meta: { code: '23505' },
-    });
+    await expect(insertEvent(db, { code })).rejects.toMatchObject(
+      postgresError('23505'),
+    );
   });
 });
 
@@ -94,10 +99,7 @@ it('allows an event with zero available seats', async () => {
 it('rejects an event with negative available seats', async () => {
   await withRolledBackFixtures(async (db) => {
     await expect(insertEvent(db, { availableSeats: -1 })).rejects.toMatchObject(
-      {
-        code: 'P2010',
-        meta: { code: '23514' },
-      },
+      postgresError('23514'),
     );
   });
 });
@@ -119,10 +121,7 @@ it('rejects a booking for a missing user', async () => {
 
     await expect(
       insertBooking(db, randomUUID(), eventId),
-    ).rejects.toMatchObject({
-      code: 'P2010',
-      meta: { code: '23503' },
-    });
+    ).rejects.toMatchObject(postgresError('23503'));
   });
 });
 
@@ -131,10 +130,7 @@ it('rejects a booking for a missing event', async () => {
     const userId = await insertUser(db);
 
     await expect(insertBooking(db, userId, randomUUID())).rejects.toMatchObject(
-      {
-        code: 'P2010',
-        meta: { code: '23503' },
-      },
+      postgresError('23503'),
     );
   });
 });

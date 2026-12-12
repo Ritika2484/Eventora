@@ -9,6 +9,7 @@ Use Node.js 24 or newer and Docker Compose. Copy `.env.example` to `.env` and re
 ```sh
 npm ci
 docker compose up --wait db
+npm run db:migrate
 npm run build
 npm start
 ```
@@ -49,6 +50,7 @@ Generate the Prisma client first if you have not run a build. Run these commands
 ```sh
 npm run db:generate
 docker compose up --wait db-test
+npm run db:migrate:test
 npm run test:integration
 docker compose stop db-test
 ```
