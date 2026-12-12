@@ -1,19 +1,13 @@
 import { getPrisma } from '../db.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { CreateEventInput } from './event-creation.validation.js';
+import { publicEventSelect } from './event-response.js';
 
 export async function insertEvent(input: CreateEventInput) {
   try {
     const event = await getPrisma().event.create({
       data: input,
-      select: {
-        id: true,
-        code: true,
-        title: true,
-        startsAt: true,
-        availableSeats: true,
-        ticketPrice: true,
-      },
+      select: publicEventSelect,
     });
     return { status: 'created', event } as const;
   } catch (error) {

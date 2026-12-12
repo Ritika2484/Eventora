@@ -3,6 +3,7 @@ import type { ParamsDictionary } from 'express-serve-static-core';
 import { sendError } from '../http/errors.js';
 import { insertEvent } from './event-creation.service.js';
 import type { CreateEventInput } from './event-creation.validation.js';
+import { serializeEvent } from './event-response.js';
 
 export const createEvent: RequestHandler<
   ParamsDictionary,
@@ -14,6 +15,5 @@ export const createEvent: RequestHandler<
     return sendError(response, 409, 'An event with this code already exists.');
   }
 
-  const { ticketPrice, ...event } = result.event;
-  response.status(201).json({ ...event, ticketPrice: ticketPrice.toFixed(2) });
+  response.status(201).json(serializeEvent(result.event));
 };

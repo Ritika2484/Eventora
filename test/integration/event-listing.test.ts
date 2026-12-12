@@ -88,13 +88,20 @@ it('lists only upcoming events in ascending start time with their public fields 
   const later = eventFixture('Acoustic concert', 2);
   const past = eventFixture('Past concert', -1);
   const earlier = eventFixture('Zither recital', 1);
-  const fixtures = [later, past, earlier];
+  const sameStart = {
+    ...eventFixture('Piano recital', 1),
+    startsAt: earlier.startsAt,
+  };
+  const earliest = [earlier, sameStart].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  );
+  const fixtures = [later, past, ...earliest.toReversed()];
   await prisma.event.createMany({ data: fixtures });
 
   const response = await listEvents();
 
   expect(listedFixtures(response, fixtures)).toEqual([
-    publicEvent(earlier),
+    ...earliest.map(publicEvent),
     publicEvent(later),
   ]);
 });
