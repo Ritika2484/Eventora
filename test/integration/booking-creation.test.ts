@@ -3,7 +3,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
+import { reserveTickets } from '../../src/bookings/booking.service.js';
 import { getPrisma } from '../../src/db.js';
+import { Prisma } from '../../src/generated/prisma/client.js';
 
 const prisma = getPrisma();
 const userId = randomUUID();
@@ -261,6 +263,46 @@ it('restores seats when PostgreSQL rejects a booking for a missing user', async 
     availableSeats: 10,
     bookings: [],
   });
+});
+
+it('rolls back the inventory update when a booking insert fails', async () => {
+  const eventId = await createTestEvent({ availableSeats: 10 });
+  const triggerName = Prisma.raw(
+    `"test_booking_rollback_${eventId.replaceAll('-', '')}"`,
+  );
+  const fixtureEventId = Prisma.raw(`'${eventId}'::uuid`);
+
+  await prisma.$transaction([
+    prisma.$executeRaw`
+      CREATE FUNCTION ${triggerName}() RETURNS trigger
+      LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+      BEGIN
+        RAISE EXCEPTION 'Forced booking insert failure with % seats remaining',
+          (SELECT "available_seats" FROM "events" WHERE "id" = NEW."event_id");
+      END;
+      $$
+    `,
+    prisma.$executeRaw`
+      CREATE TRIGGER ${triggerName} AFTER INSERT ON "bookings"
+      FOR EACH ROW WHEN (NEW."event_id" = ${fixtureEventId})
+      EXECUTE FUNCTION ${triggerName}()
+    `,
+  ]);
+
+  try {
+    await expect(reserveTickets(eventId, userId, 2)).rejects.toThrow(
+      'Forced booking insert failure with 8 seats remaining',
+    );
+    expect(await readBookingState(eventId)).toEqual({
+      availableSeats: 10,
+      bookings: [],
+    });
+  } finally {
+    await prisma.$transaction([
+      prisma.$executeRaw`DROP TRIGGER ${triggerName} ON "bookings"`,
+      prisma.$executeRaw`DROP FUNCTION ${triggerName}()`,
+    ]);
+  }
 });
 
 it.each([
