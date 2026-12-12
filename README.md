@@ -103,6 +103,12 @@ A successful request returns `201` with `availableSeats` and a `booking` contain
 
 Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Booking requires a scheduled start time in the future. Requests return `409` when the event has reached its start time, the event is unscheduled, there are too few seats, or the total exceeds the database price range.
 
+### View your bookings
+
+`GET /api/bookings/me` requires a bearer token and returns the signed-in user's bookings in descending `createdAt` order, with descending `id` as the tie-breaker. Users with no bookings receive `[]`. Booking history includes past and soft-deleted events.
+
+Each record contains `id`, `quantity`, `totalPrice`, `createdAt`, and an `event` with `id`, `title`, and `startsAt`. The original booking total is a string with two decimal places. Legacy bookings can have `null` for `quantity`, and unscheduled events can have `null` for `startsAt`.
+
 ### Delete an event
 
 Administrators can send `DELETE /api/events/:id`. A successful request records a deletion timestamp and returns `204` with an empty body. An invalid UUID returns `400`. Missing or already-deleted events return `404`.

@@ -5,6 +5,20 @@ const maximumBookingTotal = new Prisma.Decimal('9999999999.99');
 
 class BookingTotalLimitError extends Error {}
 
+export function findBookingsForUser(userId: string) {
+  return getPrisma().booking.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      quantity: true,
+      totalPrice: true,
+      createdAt: true,
+      event: { select: { id: true, title: true, startsAt: true } },
+    },
+  });
+}
+
 export async function reserveTickets(
   eventId: string,
   userId: string,

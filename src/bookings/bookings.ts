@@ -2,13 +2,19 @@ import { json, Router } from 'express';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { withErrorMessages } from '../http/errors.js';
 import { validateBody } from '../http/validate-body.js';
-import { bookEvent, createBooking } from './booking.controller.js';
+import {
+  bookEvent,
+  createBooking,
+  listMyBookings,
+} from './booking.controller.js';
 import {
   bookingRequestSchema,
   eventBookingSchema,
 } from './booking.validation.js';
 
 export const bookingsRouter = Router();
+
+bookingsRouter.get('/me', requireAuth, listMyBookings);
 
 const invalidBookingRequest = 'Invalid booking request.';
 const bookingRequestMiddleware = [

@@ -3,8 +3,9 @@ import type { ParamsDictionary } from 'express-serve-static-core';
 import { z } from 'zod';
 import { sendUnauthorized } from '../auth/auth-errors.js';
 import { eventIdSchema } from '../events/event-fields.validation.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { sendError } from '../http/errors.js';
-import { reserveTickets } from './booking.service.js';
+import { findBookingsForUser, reserveTickets } from './booking.service.js';
 import type {
   BookingRequest,
   EventBookingRequest,
@@ -12,16 +13,32 @@ import type {
 
 const userIdSchema = z.uuid();
 
+function requireBookingUserId(response: Response) {
+  const result = userIdSchema.safeParse(response.locals.userId);
+  if (result.success) {
+    return result.data;
+  }
+  sendUnauthorized(response);
+  return null;
+}
+
+function serializeBooking<Booking extends { totalPrice: Prisma.Decimal }>({
+  totalPrice,
+  ...booking
+}: Booking) {
+  return { ...booking, totalPrice: totalPrice.toFixed(2) };
+}
+
 async function sendBooking(
   response: Response,
   { eventId, quantity }: BookingRequest,
 ) {
-  const userId = userIdSchema.safeParse(response.locals.userId);
-  if (!userId.success) {
-    return sendUnauthorized(response);
+  const userId = requireBookingUserId(response);
+  if (userId === null) {
+    return;
   }
 
-  const result = await reserveTickets(eventId, userId.data, quantity);
+  const result = await reserveTickets(eventId, userId, quantity);
   switch (result.status) {
     case 'not-found':
       return sendError(response, 404, 'Event not found.');
@@ -41,14 +58,21 @@ async function sendBooking(
       return sendUnauthorized(response);
     case 'booked':
       response.status(201).json({
-        booking: {
-          ...result.booking,
-          totalPrice: result.booking.totalPrice.toFixed(2),
-        },
+        booking: serializeBooking(result.booking),
         availableSeats: result.availableSeats,
       });
   }
 }
+
+export const listMyBookings: RequestHandler = async (_request, response) => {
+  const userId = requireBookingUserId(response);
+  if (userId === null) {
+    return;
+  }
+
+  const bookings = await findBookingsForUser(userId);
+  response.json(bookings.map(serializeBooking));
+};
 
 export const bookEvent: RequestHandler<
   ParamsDictionary,

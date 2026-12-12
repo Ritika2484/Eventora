@@ -24,12 +24,13 @@ const userWithoutBookingsId = randomUUID();
 const userIds = [userId, otherUserId, userWithoutBookingsId];
 const fixtures = Array.from({ length: 4 }, (_, index) => {
   const eventId = randomUUID();
+  const year = index === 0 ? 2020 : 2030;
   return {
     event: {
       id: eventId,
       code: eventId.replaceAll('-', '').slice(0, 12).toUpperCase(),
       title: `Booking listing concert ${index + 1}`,
-      startsAt: new Date(Date.UTC(2030, 5, index + 1)),
+      startsAt: new Date(Date.UTC(year, 5, index + 1)),
       availableSeats: 8,
       ticketPrice: '19.95',
     },
@@ -37,9 +38,9 @@ const fixtures = Array.from({ length: 4 }, (_, index) => {
       id: randomUUID(),
       userId,
       eventId,
-      quantity: 2,
+      quantity: index === 0 ? null : 2,
       totalPrice: '39.90',
-      createdAt: new Date(Date.UTC(2030, 4, index + 1)),
+      createdAt: new Date(Date.UTC(year, 4, index + 1)),
     },
   };
 });
@@ -65,6 +66,10 @@ beforeAll(async () => {
       { ...fixtures[0].booking, id: randomUUID(), userId: otherUserId },
     ],
   });
+  await prisma.event.update({
+    where: { id: fixtures[0].event.id },
+    data: { deletedAt: new Date(Date.UTC(2020, 6, 1)), ticketPrice: '54.25' },
+  });
   [token, tokenWithoutBookings] = await Promise.all([
     signAccessToken(userId),
     signAccessToken(userWithoutBookingsId),
@@ -89,17 +94,15 @@ afterAll(async () => {
   }
 });
 
-it('returns only the signed-in user’s bookings with event details in at most two reads', async () => {
+it('returns only the signed-in user’s booking history with event details in at most two reads', async () => {
   const response = await request(app)
-    .get('/api/bookings')
+    .get('/api/bookings/me')
     .set('Authorization', `Bearer ${token}`);
 
   expect(response.status).toBe(200);
-  expect(Array.isArray(response.body)).toBe(true);
-  const bookings = response.body as { id: string }[];
-  expect(bookings).toHaveLength(fixtures.length);
-  for (const { booking, event } of fixtures) {
-    expect(bookings.find(({ id }) => id === booking.id)).toMatchObject({
+  expect(response.body).toEqual(
+    fixtures.toReversed().map(({ booking, event }) => ({
+      id: booking.id,
       quantity: booking.quantity,
       totalPrice: booking.totalPrice,
       createdAt: booking.createdAt.toISOString(),
@@ -108,8 +111,8 @@ it('returns only the signed-in user’s bookings with event details in at most t
         title: event.title,
         startsAt: event.startsAt.toISOString(),
       },
-    });
-  }
+    })),
+  );
 
   const reads = queries.filter((query) => /\bSELECT\b/i.test(query));
   expect(reads.length).toBeGreaterThanOrEqual(1);
@@ -118,7 +121,8 @@ it('returns only the signed-in user’s bookings with event details in at most t
 
 it('returns an empty list for a signed-in user without bookings', async () => {
   const response = await request(app)
-    .get('/api/bookings')
+    .get('/api/bookings/me')
+    .query({ userId: otherUserId })
     .set('Authorization', `Bearer ${tokenWithoutBookings}`);
 
   expect(response.status).toBe(200);
@@ -126,7 +130,7 @@ it('returns an empty list for a signed-in user without bookings', async () => {
 });
 
 it('rejects an unauthenticated request before querying bookings', async () => {
-  const response = await request(app).get('/api/bookings');
+  const response = await request(app).get('/api/bookings/me');
 
   expect(response.status).toBe(401);
   expect(response.headers['www-authenticate']).toBe('Bearer');
