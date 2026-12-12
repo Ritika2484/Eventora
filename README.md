@@ -30,6 +30,39 @@ npm run db:seed
 
 The seed creates three upcoming events and a `USER` and `ADMIN` account. It requires distinct emails and stores salted password hashes. Rerunning it refreshes the two seed accounts' credentials and moves expired sample events forward while preserving future dates and existing seat counts.
 
+## List events
+
+`GET /api/events` requires an `Authorization: Bearer <token>` header and returns `401` when authentication fails. It lists upcoming, non-deleted events in ascending `startsAt` order, with ascending `id` as the tie-breaker.
+
+Each event contains `id`, `code`, `title`, `startsAt`, `availableSeats`, and `ticketPrice`. The start time is an ISO 8601 UTC string, and the price is a string with two decimal places.
+
+Omit both `page` and `limit` to receive a JSON array. Supply either parameter to receive an object with `events` and `hasMore`.
+
+| Parameter | Accepted values               | Default when paginating |
+| --------- | ----------------------------- | ----------------------- |
+| `page`    | Whole number starting at `1`  | `1`                     |
+| `limit`   | Whole number from `1` to `50` | `20`                    |
+
+For example, `GET /api/events?page=1&limit=1` can return the following response when another event follows the first.
+
+```json
+{
+  "events": [
+    {
+      "id": "5fa2a4bb-1c55-4873-8819-4a0f2a23f8c5",
+      "code": "SEED-JAZZ",
+      "title": "Riverside Jazz Night",
+      "startsAt": "2027-01-15T18:00:00.000Z",
+      "availableSeats": 120,
+      "ticketPrice": "24.00"
+    }
+  ],
+  "hasMore": true
+}
+```
+
+The server fetches up to `limit + 1` rows in one query to determine `hasMore`. A page past the final result returns `{"events": [], "hasMore": false}`. Invalid pagination values, including an offset outside the safe integer range, return `400` with `{"error": "Invalid event pagination."}`.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.
