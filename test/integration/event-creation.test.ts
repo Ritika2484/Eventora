@@ -64,7 +64,7 @@ type EventInput = ReturnType<typeof eventInput>;
 
 function createEvent(payload: object, token = adminToken) {
   return request(app)
-    .post('/api/admin/events')
+    .post('/api/events')
     .set('Authorization', `Bearer ${token}`)
     .send(payload);
 }
@@ -85,7 +85,7 @@ it.each([24, 0])(
     const event = await prisma.event.findUniqueOrThrow({
       where: { code: input.code },
     });
-    expect(response.body).toMatchObject({ ...input, id: event.id });
+    expect(response.body).toEqual({ ...input, id: event.id });
     expect(event).toMatchObject({
       code: input.code,
       title: input.title,
@@ -106,6 +106,18 @@ it('rejects a duplicate event code without changing the existing event', async (
   await expect(
     prisma.event.findUnique({ where: { code: input.code } }),
   ).resolves.toEqual(existingEvent);
+});
+
+it('creates one event when concurrent requests use the same code', async () => {
+  const input = eventInput();
+  const responses = await Promise.all([createEvent(input), createEvent(input)]);
+
+  expect(responses.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+    201, 409,
+  ]);
+  await expect(
+    prisma.event.count({ where: { code: input.code } }),
+  ).resolves.toBe(1);
 });
 
 const requiredFields = [

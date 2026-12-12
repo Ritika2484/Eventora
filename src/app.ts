@@ -1,6 +1,7 @@
 import express from 'express';
 import { loginRouter } from './auth/login.js';
 import { registrationRouter } from './auth/registration.js';
+import { eventsRouter } from './events/events.js';
 import { handleError, notFound } from './http/errors.js';
 
 const app = express();
@@ -10,6 +11,7 @@ app.get('/api/health', (_request, response) => {
 });
 
 app.use('/api/auth', registrationRouter, loginRouter);
+app.use('/api/events', eventsRouter);
 app.use(notFound);
 app.use(handleError);
 
