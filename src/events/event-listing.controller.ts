@@ -6,7 +6,7 @@ import {
   eventPaginationSchema,
   eventSearchSchema,
 } from './event-listing.validation.js';
-import { serializeEvent } from './event-response.js';
+import { serializeEventListing } from './event-response.js';
 
 async function sendUpcomingEvents(
   query: Request['query'],
@@ -19,27 +19,21 @@ async function sendUpcomingEvents(
   }
 
   const { page, limit } = query;
-  if (page === undefined && limit === undefined) {
-    const events = await findUpcomingEvents({ filters: filters.data, search });
-    response.json(events.map(serializeEvent));
-    return;
-  }
-
-  const pagination = eventPaginationSchema.safeParse({ page, limit });
-  if (!pagination.success) {
+  const pagination =
+    page === undefined && limit === undefined
+      ? undefined
+      : eventPaginationSchema.safeParse({ page, limit });
+  if (pagination?.success === false) {
     return sendError(response, 400, 'Invalid event pagination.');
   }
 
+  const pageOptions = pagination?.data;
   const events = await findUpcomingEvents({
     filters: filters.data,
-    pagination: pagination.data,
+    pagination: pageOptions,
     search,
   });
-  const pageSize = pagination.data.limit;
-  response.json({
-    events: events.slice(0, pageSize).map(serializeEvent),
-    hasMore: events.length > pageSize,
-  });
+  response.json(serializeEventListing(events, pageOptions?.limit));
 }
 
 export const listEvents: RequestHandler = (request, response) =>

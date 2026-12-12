@@ -14,3 +14,15 @@ type PublicEvent = Prisma.EventGetPayload<{ select: typeof publicEventSelect }>;
 export function serializeEvent({ ticketPrice, ...event }: PublicEvent) {
   return { ...event, ticketPrice: ticketPrice.toFixed(2) };
 }
+
+export function serializeEventListing(
+  events: readonly PublicEvent[],
+  pageSize?: number,
+) {
+  const page = pageSize === undefined ? events : events.slice(0, pageSize);
+  const serialized = page.map(serializeEvent);
+
+  return pageSize === undefined
+    ? serialized
+    : { events: serialized, hasMore: events.length > pageSize };
+}
