@@ -31,6 +31,10 @@ async function sendBooking(
   switch (result.status) {
     case 'not-found':
       return sendError(response, 404, 'Event not found.');
+    case 'started':
+      return sendError(response, 409, 'Event has already started.');
+    case 'unscheduled':
+      return sendError(response, 409, 'Event is unavailable for booking.');
     case 'insufficient-seats':
       return sendError(response, 409, 'Not enough seats available.');
     case 'total-limit':

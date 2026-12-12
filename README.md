@@ -101,7 +101,7 @@ Send `POST /api/events/:id/book` with a bearer token and a positive whole-number
 
 A successful request returns `201` with `availableSeats` and a `booking` containing `id`, `eventId`, `userId`, `quantity`, `totalPrice`, and `createdAt`. The total is a decimal string with two fractional digits. `POST /api/bookings` accepts the same request with an additional `eventId` in the body.
 
-Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Insufficient seats or a total above the database price range return `409`.
+Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Booking requires a scheduled start time in the future. Requests return `409` when the event has reached its start time, the event is unscheduled, there are too few seats, or the total exceeds the database price range.
 
 ### Delete an event
 

@@ -38,7 +38,7 @@ async function createTestEvent(
   overrides: {
     availableSeats?: number;
     ticketPrice?: string;
-    startsAt?: Date;
+    startsAt?: Date | null;
     deletedAt?: Date;
   } = {},
 ) {
@@ -208,6 +208,19 @@ it.each([
     });
   },
 );
+
+it('rejects a booking for an event without a scheduled start', async () => {
+  const eventId = await createTestEvent({ startsAt: null });
+
+  const response = await bookTickets(eventId, 2);
+
+  expect(response.status).toBe(409);
+  expect(response.body).toEqual({ error: 'Event is unavailable for booking.' });
+  expect(await readBookingState(eventId)).toEqual({
+    availableSeats: 10,
+    bookings: [],
+  });
+});
 
 it('rejects a booking for a deleted event that has yet to start', async () => {
   const eventId = await createTestEvent({ deletedAt: bookingTime });

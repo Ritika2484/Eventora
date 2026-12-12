@@ -12,9 +12,14 @@ export async function reserveTickets(
 ) {
   try {
     return await getPrisma().$transaction(async (transaction) => {
+      const now = new Date();
       const activeEvent = { id: eventId, deletedAt: null };
       const [event] = await transaction.event.updateManyAndReturn({
-        where: { ...activeEvent, availableSeats: { gte: quantity } },
+        where: {
+          ...activeEvent,
+          startsAt: { gt: now },
+          availableSeats: { gte: quantity },
+        },
         data: { availableSeats: { decrement: quantity } },
         select: { availableSeats: true, ticketPrice: true },
       });
@@ -22,10 +27,17 @@ export async function reserveTickets(
       if (!event) {
         const existingEvent = await transaction.event.findUnique({
           where: activeEvent,
-          select: { id: true },
+          select: { startsAt: true },
         });
+        if (!existingEvent) {
+          return { status: 'not-found' } as const;
+        }
+        if (!existingEvent.startsAt) {
+          return { status: 'unscheduled' } as const;
+        }
         return {
-          status: existingEvent ? 'insufficient-seats' : 'not-found',
+          status:
+            existingEvent.startsAt <= now ? 'started' : 'insufficient-seats',
         } as const;
       }
 
