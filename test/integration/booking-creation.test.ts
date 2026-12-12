@@ -7,17 +7,25 @@ import { getPrisma } from '../../src/db.js';
 
 const prisma = getPrisma();
 const userId = randomUUID();
+const otherUserId = randomUUID();
 const eventIds: string[] = [];
 const bookingTime = new Date('2030-06-15T12:00:00.000Z');
 let token: string;
+let otherToken: string;
 
 beforeAll(async () => {
   vi.setSystemTime(bookingTime);
   vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
-  await prisma.user.create({
-    data: { id: userId, email: `booking-${userId}@example.test` },
+  await prisma.user.createMany({
+    data: [userId, otherUserId].map((id) => ({
+      id,
+      email: `booking-${id}@example.test`,
+    })),
   });
-  token = await signAccessToken(userId);
+  [token, otherToken] = await Promise.all([
+    signAccessToken(userId),
+    signAccessToken(otherUserId),
+  ]);
 });
 
 afterAll(async () => {
@@ -25,7 +33,7 @@ afterAll(async () => {
     await prisma.$transaction([
       prisma.booking.deleteMany({ where: { eventId: { in: eventIds } } }),
       prisma.event.deleteMany({ where: { id: { in: eventIds } } }),
-      prisma.user.deleteMany({ where: { id: userId } }),
+      prisma.user.deleteMany({ where: { id: { in: [userId, otherUserId] } } }),
     ]);
   } finally {
     vi.useRealTimers();
@@ -176,6 +184,71 @@ it('prevents two concurrent bookings from reserving more seats than are availabl
   expect(bookings).toHaveLength(1);
   expect(bookings[0]).toMatchObject({ eventId, userId, quantity: 6 });
 });
+
+it('lets only one of two users reserve the last two seats under contention', async () => {
+  const eventId = await createTestEvent({ availableSeats: 2 });
+  let attempts: Promise<PromiseSettledResult<request.Response>[]> =
+    Promise.resolve([]);
+
+  try {
+    await prisma.$transaction(
+      async (transaction) => {
+        const [{ pid }] = await transaction.$queryRaw<[{ pid: number }]>`
+        SELECT pg_backend_pid() AS pid FROM "events"
+        WHERE "id" = ${eventId}::uuid FOR UPDATE
+      `;
+        attempts = Promise.allSettled([
+          bookTickets(eventId, 2),
+          bookTickets(eventId, 2, otherToken),
+        ]);
+
+        // PostgreSQL can queue the second writer behind the first waiting writer.
+        await expect
+          .poll(
+            async () => {
+              const [{ count }] = await prisma.$queryRaw<[{ count: number }]>`
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT ${pid}::integer
+            UNION
+            SELECT activity.pid FROM pg_stat_activity AS activity
+            JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+            WHERE activity.datname = current_database()
+          )
+          SELECT (count(*) - 1)::integer AS count FROM blocked
+        `;
+              return count;
+            },
+            { timeout: 5_000 },
+          )
+          .toBe(2);
+      },
+      { timeout: 10_000 },
+    );
+  } finally {
+    await attempts;
+  }
+
+  const [first, second] = (await attempts).map((attempt) => {
+    if (attempt.status === 'rejected') {
+      throw new Error('Booking request failed.', { cause: attempt.reason });
+    }
+    return attempt.value;
+  });
+  const [winner, loser] = [first, second].sort((a, b) => a.status - b.status);
+  const winnerId = winner === first ? userId : otherUserId;
+  expect(winner.status).toBe(201);
+  expect(loser.status).toBe(409);
+  expect(loser.body).toEqual({ error: 'Not enough seats available.' });
+
+  const { availableSeats, bookings } = await readBookingState(eventId);
+  expect(availableSeats).toBe(0);
+  expect(bookings).toHaveLength(1);
+  expect(bookings[0]).toMatchObject({ eventId, userId: winnerId, quantity: 2 });
+  expect(winner.body).toMatchObject({
+    availableSeats: 0,
+    booking: { id: bookings[0].id, eventId, userId: winnerId, quantity: 2 },
+  });
+}, 15_000);
 
 it('restores seats when PostgreSQL rejects a booking for a missing user', async () => {
   const eventId = await createTestEvent();
