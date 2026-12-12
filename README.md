@@ -95,6 +95,14 @@ Administrators can send `POST /api/events/:id/add-seats` with a positive integer
 
 Invalid IDs or quantities return `400`. Missing or deleted events return `404`. An addition that would raise availability above 2,147,483,647 returns `409`.
 
+### Book tickets
+
+Send `POST /api/events/:id/book` with a bearer token and a positive whole-number `quantity`, such as `{"quantity": 2}`. The server uses the event's stored ticket price and reserves seats in the same transaction that creates the booking.
+
+A successful request returns `201` with `availableSeats` and a `booking` containing `id`, `eventId`, `userId`, `quantity`, `totalPrice`, and `createdAt`. The total is a decimal string with two fractional digits. `POST /api/bookings` accepts the same request with an additional `eventId` in the body.
+
+Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Insufficient seats or a total above the database price range return `409`.
+
 ### Delete an event
 
 Administrators can send `DELETE /api/events/:id`. A successful request records a deletion timestamp and returns `204` with an empty body. An invalid UUID returns `400`. Missing or already-deleted events return `404`.

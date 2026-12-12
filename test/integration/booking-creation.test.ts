@@ -1,19 +1,28 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
 import { getPrisma } from '../../src/db.js';
 
 const prisma = getPrisma();
 const userId = randomUUID();
-const eventId = randomUUID();
+const eventIds: string[] = [];
+let token: string;
+
+beforeAll(async () => {
+  vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
+  await prisma.user.create({
+    data: { id: userId, email: `booking-${userId}@example.test` },
+  });
+  token = await signAccessToken(userId);
+});
 
 afterAll(async () => {
   try {
     await prisma.$transaction([
-      prisma.booking.deleteMany({ where: { OR: [{ eventId }, { userId }] } }),
-      prisma.event.deleteMany({ where: { id: eventId } }),
+      prisma.booking.deleteMany({ where: { eventId: { in: eventIds } } }),
+      prisma.event.deleteMany({ where: { id: { in: eventIds } } }),
       prisma.user.deleteMany({ where: { id: userId } }),
     ]);
   } finally {
@@ -22,11 +31,11 @@ afterAll(async () => {
   }
 });
 
-it('books two tickets, leaves eight available seats, and stores the exact total', async () => {
-  vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
-  await prisma.user.create({
-    data: { id: userId, email: `booking-${userId}@example.test` },
-  });
+async function createTestEvent(
+  overrides: { ticketPrice?: string; deletedAt?: Date } = {},
+) {
+  const eventId = randomUUID();
+  eventIds.push(eventId);
   await prisma.event.create({
     data: {
       id: eventId,
@@ -35,25 +44,117 @@ it('books two tickets, leaves eight available seats, and stores the exact total'
       startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       availableSeats: 10,
       ticketPrice: '19.95',
+      ...overrides,
     },
   });
-  const token = await signAccessToken(userId);
+  return eventId;
+}
 
-  const response = await request(app)
-    .post('/api/bookings')
-    .set('Authorization', `Bearer ${token}`)
-    .send({ eventId, quantity: 2 });
+function bookTickets(eventId: string, quantity: number, accessToken = token) {
+  return request(app)
+    .post(`/api/events/${eventId}/book`)
+    .set('Authorization', `Bearer ${accessToken}`)
+    .send({ quantity });
+}
 
-  expect(response.status).toBe(201);
+async function readBookingState(eventId: string) {
   const [event, bookings] = await Promise.all([
-    prisma.event.findUnique({
+    prisma.event.findUniqueOrThrow({
       where: { id: eventId },
       select: { availableSeats: true },
     }),
-    prisma.booking.findMany({ where: { OR: [{ eventId }, { userId }] } }),
+    prisma.booking.findMany({ where: { eventId } }),
   ]);
-  expect(event).toEqual({ availableSeats: 8 });
+  return { ...event, bookings };
+}
+
+it.each(['event', 'booking'])(
+  'books two tickets through the %s route, leaves eight seats, and stores the exact total',
+  async (route) => {
+    const eventId = await createTestEvent();
+    const response =
+      route === 'event'
+        ? await bookTickets(eventId, 2)
+        : await request(app)
+            .post('/api/bookings')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ eventId, quantity: 2 });
+
+    expect(response.status).toBe(201);
+    const { availableSeats, bookings } = await readBookingState(eventId);
+    expect(availableSeats).toBe(8);
+    expect(bookings).toHaveLength(1);
+    expect(bookings[0]).toMatchObject({ eventId, userId, quantity: 2 });
+    expect(bookings[0].totalPrice.toFixed(2)).toBe('39.90');
+    expect(response.body).toEqual({
+      booking: {
+        id: bookings[0].id,
+        eventId,
+        userId,
+        quantity: 2,
+        totalPrice: '39.90',
+        createdAt: bookings[0].createdAt.toISOString(),
+      },
+      availableSeats: 8,
+    });
+  },
+);
+
+it('prevents two concurrent bookings from reserving more seats than are available', async () => {
+  const eventId = await createTestEvent();
+
+  const responses = await Promise.all([
+    bookTickets(eventId, 6),
+    bookTickets(eventId, 6),
+  ]);
+
+  expect(responses.map((response) => response.status).sort()).toEqual([
+    201, 409,
+  ]);
+  expect(
+    responses.find((response) => response.status === 201)?.body,
+  ).toMatchObject({
+    availableSeats: 4,
+  });
+  const { availableSeats, bookings } = await readBookingState(eventId);
+  expect(availableSeats).toBe(4);
   expect(bookings).toHaveLength(1);
-  expect(bookings[0]).toMatchObject({ eventId, userId });
-  expect(bookings[0].totalPrice.toFixed(2)).toBe('39.90');
+  expect(bookings[0]).toMatchObject({ eventId, userId, quantity: 6 });
+});
+
+it('restores seats when PostgreSQL rejects a booking for a missing user', async () => {
+  const eventId = await createTestEvent();
+  const missingUserToken = await signAccessToken(randomUUID());
+
+  const response = await bookTickets(eventId, 2, missingUserToken);
+
+  expect(response.status).toBe(401);
+  expect(await readBookingState(eventId)).toEqual({
+    availableSeats: 10,
+    bookings: [],
+  });
+});
+
+it('rejects a booking for a deleted event', async () => {
+  const eventId = await createTestEvent({ deletedAt: new Date() });
+
+  const response = await bookTickets(eventId, 2);
+
+  expect(response.status).toBe(404);
+  expect(await readBookingState(eventId)).toEqual({
+    availableSeats: 10,
+    bookings: [],
+  });
+});
+
+it('restores seats when the total exceeds the database price range', async () => {
+  const eventId = await createTestEvent({ ticketPrice: '9999999999.99' });
+
+  const response = await bookTickets(eventId, 2);
+
+  expect(response.status).toBe(409);
+  expect(await readBookingState(eventId)).toEqual({
+    availableSeats: 10,
+    bookings: [],
+  });
 });

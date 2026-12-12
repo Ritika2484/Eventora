@@ -72,3 +72,13 @@ it.each([
     expect(response.status).toBe(400);
   },
 );
+
+it('rejects a client-supplied booking total before any database operation', async () => {
+  const response = await request(app)
+    .post(`/api/events/${eventId}/book`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ quantity: 2, totalPrice: '0.01' });
+
+  expect(databaseOperation).not.toHaveBeenCalled();
+  expect(response.status).toBe(400);
+});

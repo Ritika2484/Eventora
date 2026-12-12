@@ -5,3 +5,8 @@ export const bookingRequestSchema = z.strictObject({
   eventId: eventIdSchema,
   quantity: z.int32().positive(),
 });
+
+export const eventBookingSchema = bookingRequestSchema.omit({ eventId: true });
+
+export type BookingRequest = z.infer<typeof bookingRequestSchema>;
+export type EventBookingRequest = z.infer<typeof eventBookingSchema>;
