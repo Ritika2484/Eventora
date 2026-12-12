@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import express, { type RequestHandler } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { requireAdmin } from '../src/auth/admin.middleware.js';
 import { requireAuth } from '../src/auth/auth.middleware.js';
 import { loginUser } from '../src/auth/login.service.js';
 import { hashPassword } from '../src/auth/password.js';
@@ -81,14 +82,6 @@ async function loginAs(email: string): Promise<string> {
   return session.token;
 }
 
-// Resolve the admin guard after authentication so early rejection can be tested separately.
-const authorizeAdmin: RequestHandler = async (request, response, next) => {
-  const { requireAdmin } = await vi.importActual<{
-    requireAdmin: RequestHandler;
-  }>('../src/auth/admin.middleware.js');
-  return requireAdmin(request, response, next);
-};
-
 async function requestEvent(action: EventAction, token?: string) {
   const controller: RequestHandler = async (_request, response) => {
     await eventOperations[action.operation]();
@@ -96,7 +89,7 @@ async function requestEvent(action: EventAction, token?: string) {
   };
   const eventController = vi.fn(controller);
   const app = express();
-  app[action.method](action.path, requireAuth, authorizeAdmin, eventController);
+  app[action.method](action.path, requireAuth, requireAdmin, eventController);
 
   const eventRequest = request(app)[action.method](action.path);
   if (token) {

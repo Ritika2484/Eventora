@@ -8,6 +8,11 @@ export function sendError(
   response.status(status).json({ error: message });
 }
 
+export function sendUnauthorized(response: Response): void {
+  response.set('WWW-Authenticate', 'Bearer');
+  sendError(response, 401, 'Unauthorized.');
+}
+
 export function createAuthErrorHandler(
   requestMessage: string,
   serverMessage: string,
