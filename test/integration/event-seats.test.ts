@@ -86,7 +86,7 @@ function addSeats(
   body: object,
   token: string | null = adminToken,
 ) {
-  const addition = request(app).post(`/api/events/${eventId}/seats`);
+  const addition = request(app).post(`/api/events/${eventId}/add-seats`);
   if (token !== null) {
     addition.set('Authorization', `Bearer ${token}`);
   }
@@ -118,7 +118,7 @@ it.each([0, 8])(
     const response = await addSeats(fixture.event.id, { quantity });
 
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({
+    expect(response.body).toEqual({
       id: fixture.event.id,
       availableSeats,
     });
@@ -160,6 +160,32 @@ it.each([
     await expectInventory(fixture);
   },
 );
+
+it('returns 400 for a malformed event ID', async () => {
+  const response = await addSeats('not-a-uuid', { quantity: 5 });
+
+  expect(response.status).toBe(400);
+});
+
+it('returns 404 for a missing event', async () => {
+  const response = await addSeats(randomUUID(), { quantity: 5 });
+
+  expect(response.status).toBe(404);
+  expect(response.body).toEqual({ error: 'Event not found.' });
+});
+
+it('returns 404 for a deleted event and preserves its inventory and bookings', async () => {
+  const fixture = await bookedEventFixture();
+  const event = await prisma.event.update({
+    where: { id: fixture.event.id },
+    data: { deletedAt: new Date() },
+  });
+
+  const response = await addSeats(event.id, { quantity: 5 });
+
+  expect(response.status).toBe(404);
+  await expectInventory({ ...fixture, event });
+});
 
 it('applies every concurrent addition to the same event and preserves its reservations', async () => {
   const fixture = await bookedEventFixture();

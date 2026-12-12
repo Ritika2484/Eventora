@@ -6,6 +6,8 @@ import { validateBody } from '../http/validate-body.js';
 import { createEvent } from './event-creation.controller.js';
 import { createEventSchema } from './event-creation.validation.js';
 import { listEvents, searchEvents } from './event-listing.controller.js';
+import { addSeats } from './event-seats.controller.js';
+import { addSeatsSchema } from './event-seats.validation.js';
 import { updateEvent } from './event-update.controller.js';
 import { updateEventSchema } from './event-update.validation.js';
 
@@ -38,4 +40,17 @@ eventsRouter.put(
   json(),
   validateBody(updateEventSchema, 'Invalid event details.'),
   updateEvent,
+);
+
+eventsRouter.post(
+  '/:id/add-seats',
+  requireAuth,
+  requireAdmin,
+  withErrorMessages({
+    invalidRequest: 'Invalid seat request.',
+    serverError: 'Seat addition failed.',
+  }),
+  json(),
+  validateBody(addSeatsSchema, 'Invalid seat quantity.'),
+  addSeats,
 );

@@ -1,12 +1,10 @@
 import type { RequestHandler } from 'express';
 import type { ParamsDictionary } from 'express-serve-static-core';
 import { sendError } from '../http/errors.js';
+import { eventIdSchema } from './event-fields.validation.js';
 import { serializeEvent } from './event-response.js';
 import { updateEventById } from './event-update.service.js';
-import {
-  eventIdSchema,
-  type UpdateEventInput,
-} from './event-update.validation.js';
+import type { UpdateEventInput } from './event-update.validation.js';
 
 export const updateEvent: RequestHandler<
   ParamsDictionary,

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const eventIdSchema = z.uuid();
+
 export const eventCategorySchema = z
   .string()
   .trim()

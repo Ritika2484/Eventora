@@ -89,6 +89,12 @@ Administrators can send `PUT /api/events/:id` with one or more of `code`, `title
 
 Invalid IDs and payloads return `400`, including requests with inventory or booking fields. Missing or deleted events return `404`. Duplicate event codes return `409`.
 
+### Add seats
+
+Administrators can send `POST /api/events/:id/add-seats` with a positive integer `quantity`, such as `{"quantity": 5}`. A successful request returns `200` with `id` and `availableSeats`. The operation increments available inventory atomically and preserves existing bookings.
+
+Invalid IDs or quantities return `400`. Missing or deleted events return `404`. An addition that would raise availability above 2,147,483,647 returns `409`.
+
 ## Frontend
 
 The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.

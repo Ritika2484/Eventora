@@ -1,7 +1,5 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import { createEventSchema } from './event-creation.validation.js';
-
-export const eventIdSchema = z.uuid();
 
 export const updateEventSchema = createEventSchema
   .omit({ availableSeats: true })
