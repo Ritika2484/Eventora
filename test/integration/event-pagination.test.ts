@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
 import { Prisma, PrismaClient } from '../../src/generated/prisma/client.js';
+import { postgresRowLimit } from './sql-query.js';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString)
@@ -92,16 +93,13 @@ function expectPage(
 ) {
   expect(response.status).toBe(200);
   expect(queries).toHaveLength(1);
-  const { query, params } = queries[0];
+  const { query } = queries[0];
   expect(query).toMatch(/^\s*SELECT\b/i);
   expect(query).not.toMatch(/\bCOUNT\s*\(/i);
   const body = response.body as { hasMore?: unknown };
   expect(body.hasMore).toBe(hasMore);
   expect(response.body).toEqual({ events: pageEvents, hasMore });
-  const limitParameter = /\bLIMIT\s+\$(\d+)/i.exec(query)?.[1];
-  expect(limitParameter).toBeDefined();
-  const parameters = JSON.parse(params) as unknown[];
-  expect(Number(parameters[Number(limitParameter) - 1])).toBe(limit + 1);
+  expect(postgresRowLimit(queries[0])).toBe(limit + 1);
 }
 
 it('returns the first page and determines hasMore without counting rows', async () => {
@@ -136,6 +134,15 @@ it.each([
 
 it('accepts the maximum page size and reports more results', async () => {
   const response = await listEvents({ limit: maximumLimit });
+
+  expectPage(response, events.slice(0, maximumLimit), true, maximumLimit);
+});
+
+it('bounds search at the maximum page size and determines hasMore in one read', async () => {
+  const response = await request(app)
+    .get('/api/events/search')
+    .set('Authorization', `Bearer ${token}`)
+    .query({ search: 'Pagination concert', limit: maximumLimit });
 
   expectPage(response, events.slice(0, maximumLimit), true, maximumLimit);
 });

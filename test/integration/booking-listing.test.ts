@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
+import { postgresRowLimit } from './sql-query.js';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -45,8 +46,8 @@ const fixtures = Array.from({ length: 4 }, (_, index) => {
   };
 });
 
-const queries: string[] = [];
-prisma.$on('query', ({ query }) => queries.push(query));
+const queries: { query: string; params: string }[] = [];
+prisma.$on('query', ({ query, params }) => queries.push({ query, params }));
 
 let token: string;
 let tokenWithoutBookings: string;
@@ -94,6 +95,16 @@ afterAll(async () => {
   }
 });
 
+function expectHistoryReadBudget() {
+  const reads = queries.filter(({ query }) => /\bSELECT\b/i.test(query));
+  expect(reads.length).toBeGreaterThanOrEqual(1);
+  expect(reads.length).toBeLessThanOrEqual(2);
+  for (const { query } of reads) {
+    expect(query).not.toMatch(/\bCOUNT\s*\(/i);
+  }
+  return reads;
+}
+
 it('returns only the signed-in user’s booking history with event details in at most two reads', async () => {
   const response = await request(app)
     .get('/api/bookings/me')
@@ -114,9 +125,31 @@ it('returns only the signed-in user’s booking history with event details in at
     })),
   );
 
-  const reads = queries.filter((query) => /\bSELECT\b/i.test(query));
-  expect(reads.length).toBeGreaterThanOrEqual(1);
-  expect(reads.length).toBeLessThanOrEqual(2);
+  expectHistoryReadBudget();
+});
+
+it('bounds the booking history query when a limit is requested', async () => {
+  const limit = 2;
+  const response = await request(app)
+    .get('/api/bookings/me')
+    .query({ limit })
+    .set('Authorization', `Bearer ${token}`);
+
+  expect(response.status).toBe(200);
+  const bookingRead = expectHistoryReadBudget().find(({ query }) =>
+    /\bFROM\s+(?:(?:"[^"]+"|\w+)\.)?"?bookings\b/i.test(query),
+  );
+  if (!bookingRead) {
+    throw new Error('Expected a SQL read from the bookings table.');
+  }
+  const rows = postgresRowLimit(bookingRead);
+  expect(
+    rows,
+    'The booking history SELECT must include a row limit.',
+  ).toBeDefined();
+  expect(rows).toBeGreaterThan(0);
+  expect(rows).toBeLessThanOrEqual(limit + 1);
+  expect(response.body).toHaveLength(limit);
 });
 
 it('returns an empty list for a signed-in user without bookings', async () => {
@@ -127,6 +160,7 @@ it('returns an empty list for a signed-in user without bookings', async () => {
 
   expect(response.status).toBe(200);
   expect(response.body).toEqual([]);
+  expect(expectHistoryReadBudget()).toHaveLength(1);
 });
 
 it('rejects an unauthenticated request before querying bookings', async () => {
