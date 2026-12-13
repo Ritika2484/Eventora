@@ -34,5 +34,17 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
 
+  db-e2e:
+    <<: *postgres
+    profiles: [e2e]
+    environment:
+      POSTGRES_USER: ${E2E_POSTGRES_USER:-eventora_e2e}
+      POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${E2E_POSTGRES_DB:-eventora_e2e}
+    ports:
+      - '127.0.0.1:${E2E_POSTGRES_PORT:-5434}:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+
 volumes:
   postgres-data:

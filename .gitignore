@@ -7,6 +7,8 @@
 *.log
 coverage/
 .vitest/
+/playwright-report/
+/test-results/
 
 # Dependencies and build output
 node_modules/

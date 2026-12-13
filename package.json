@@ -17,11 +17,15 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:test": "prisma migrate deploy --config prisma.test.config.ts",
+    "db:migrate:e2e": "prisma migrate deploy --config prisma.e2e.config.ts",
     "db:seed": "npm run build && prisma db seed",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "pretest:e2e": "npm run db:migrate:e2e && npm run build && npm run build --workspace frontend",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report playwright-report",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
@@ -38,6 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.66.0",
     "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",

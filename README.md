@@ -175,6 +175,22 @@ docker compose stop db-test
 
 The integration suite uses `TEST_DATABASE_URL` and the dedicated PostgreSQL service on port 5433. Stopping that service clears its temporary data. The regular `npm test` command runs without PostgreSQL.
 
+## Run end-to-end tests
+
+Copy the E2E database settings from `.env.example` into `.env` and set a matching password in `E2E_POSTGRES_PASSWORD` and `E2E_DATABASE_URL`. Use a dedicated database with a name ending in `_e2e`. The Compose service uses port 5434 and temporary storage.
+
+```sh
+npx playwright install chromium
+docker compose up --wait db-e2e
+npm run test:e2e
+npm run test:e2e:report
+docker compose stop db-e2e
+```
+
+The test script applies migrations to the E2E database and builds both apps. Playwright starts the API on port 3100 and the frontend on port 4173, then stops them after the run. Tests use one worker and reset the seeded attendee, administrator, event, and booking before each test. The smoke test signs in through the browser against the real API.
+
+Failed tests save screenshots and traces in `test-results/e2e/`. The HTML report lives in `playwright-report/`. To use an installed browser instead of bundled Chromium, set `PLAYWRIGHT_BROWSER_CHANNEL` to `chrome` or `msedge`.
+
 ## Development workflow
 
 Features are developed one at a time using Red–Green–Refactor. Each feature requires approval before work begins. See [AGENTS.md](AGENTS.md) for the workflow.
