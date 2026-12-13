@@ -1,14 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
+import { authenticateAttendee, listEvents, type EventResponse } from './api.js';
 import { test } from './fixtures.js';
-
-type EventResponse = {
-  id: string;
-  code: string;
-  title: string;
-  startsAt: string;
-  ticketPrice: string;
-  availableSeats: number;
-};
 
 type BookingResponse = {
   availableSeats: number;
@@ -22,27 +14,12 @@ type BookingResponse = {
   };
 };
 
-async function authenticate(
-  request: APIRequestContext,
-  credentials: { email: string; password: string },
-) {
-  const session = await request.post('/api/auth/login', { data: credentials });
-  await expect(session).toBeOK();
-  const { token } = (await session.json()) as { token: string };
-  return { Authorization: `Bearer ${token}` };
-}
-
 async function readAvailableSeats(
   request: APIRequestContext,
   headers: Record<string, string>,
   { id, category }: { id: string; category: string },
 ) {
-  const listing = await request.get('/api/events', {
-    headers,
-    params: { category },
-  });
-  await expect(listing).toBeOK();
-  const events = (await listing.json()) as EventResponse[];
+  const events = await listEvents(request, headers, { category });
   return events.find((event) => event.id === id)?.availableSeats;
 }
 
@@ -50,10 +27,8 @@ test('discovers upcoming events and applies venue search, category, date and pri
   request,
   fixtures: { attendee, event, eventIds, upcomingEvents },
 }) => {
-  const headers = await authenticate(request, attendee);
-  const listing = await request.get('/api/events', { headers });
-  await expect(listing).toBeOK();
-  const listed = (await listing.json()) as EventResponse[];
+  const headers = await authenticateAttendee(request, attendee);
+  const listed = await listEvents(request, headers);
   const expected = upcomingEvents.map(
     ({ id, code, title, startsAt, ticketPrice, availableSeats }) => ({
       id,
@@ -86,7 +61,7 @@ test('books tickets, views booking history and cancels while verifying persisted
   request,
   fixtures: { attendee, event },
 }) => {
-  const headers = await authenticate(request, attendee);
+  const headers = await authenticateAttendee(request, attendee);
   const quantity = 3;
   const remainingSeats = event.availableSeats - quantity;
   expect(await readAvailableSeats(request, headers, event)).toBe(
