@@ -1,38 +1,69 @@
-import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { ApiError, requestJson } from '../api/client';
-import { useAuth } from '../auth/AuthProvider';
-import type { AuthSession } from '../auth/AuthProvider';
+import { ApiError } from '../api/client';
+import { submitCredentials } from '../auth/auth-api';
+import type { AuthMode } from '../auth/auth-api';
+import { useSetAuthSession } from '../auth/AuthProvider';
 import { validateCredentials } from '../auth/credentials';
-import type { Credentials, FieldError } from '../auth/credentials';
+import type { Credentials } from '../auth/credentials';
 
-type RequestInput = { credentials: Credentials; signal: AbortSignal };
+type SubmissionState =
+  | { status: 'idle' | 'pending' }
+  | { status: 'error'; message: string; field?: keyof Credentials };
 
-export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
+function CredentialField({
+  name,
+  label,
+  autoComplete,
+  invalid,
+  hint,
+}: {
+  name: keyof Credentials;
+  label: string;
+  autoComplete: string;
+  invalid: boolean;
+  hint?: string;
+}) {
+  const id = `auth-${name}`;
+  const hintId = hint ? `${name}-hint` : undefined;
+
+  return (
+    <div className="space-y-2">
+      <label className="block text-sm font-semibold" htmlFor={id}>
+        {label}
+      </label>
+      <input
+        className="auth-input"
+        id={id}
+        name={name}
+        type={name}
+        autoComplete={autoComplete}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? 'auth-error' : hintId}
+        required
+      />
+      {hint && (
+        <p id={hintId} className="text-sm text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AuthPage({ mode }: { mode: AuthMode }) {
   const registration = mode === 'register';
-  const { setSession } = useAuth();
+  const setSession = useSetAuthSession();
   const navigate = useNavigate();
   const locationState: unknown = useLocation().state;
   const registrationComplete = !registration && locationState === 'registered';
   const pendingRequest = useRef<AbortController | null>(null);
-  const [fieldError, setFieldError] = useState<FieldError | null>(null);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const [submission, setSubmission] = useState<SubmissionState>({
+    status: 'idle',
+  });
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
-
-  const submission = useMutation({
-    retry: false,
-    mutationFn: async ({ credentials, signal }: RequestInput) => {
-      const options = { method: 'POST', body: credentials, signal };
-      if (registration) {
-        await requestJson<AuthSession['user']>('/api/auth/register', options);
-        return null;
-      }
-      return requestJson<AuthSession>('/api/auth/login', options);
-    },
-  });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,20 +80,21 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       password: typeof password === 'string' ? password : '',
     };
     const issue = validateCredentials(credentials, registration);
-    setFieldError(issue);
-    setApiError(null);
     if (issue) {
+      setSubmission({ status: 'error', ...issue });
       form.querySelector<HTMLInputElement>(`[name="${issue.field}"]`)?.focus();
       return;
     }
 
     const controller = new AbortController();
     pendingRequest.current = controller;
+    setSubmission({ status: 'pending' });
     try {
-      const session = await submission.mutateAsync({
+      const session = await submitCredentials(
+        mode,
         credentials,
-        signal: controller.signal,
-      });
+        controller.signal,
+      );
       if (controller.signal.aborted) {
         return;
       }
@@ -74,21 +106,23 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setApiError(
-          error instanceof ApiError
-            ? error.message
-            : 'Unable to connect to Eventora. Please try again.',
-        );
+        setSubmission({
+          status: 'error',
+          message:
+            error instanceof ApiError
+              ? error.message
+              : 'Unable to connect to Eventora. Please try again.',
+        });
       }
     } finally {
       pendingRequest.current = null;
     }
   }
 
-  const error = fieldError?.message ?? apiError;
+  const error = submission.status === 'error' ? submission : null;
+  const pending = submission.status === 'pending';
   const submitLabel = registration ? 'Create account' : 'Sign in';
   const pendingLabel = registration ? 'Creating account…' : 'Signing in…';
-  const passwordHint = registration ? 'password-hint' : undefined;
 
   return (
     <main className="grid min-h-dvh place-items-center bg-canvas sm:p-8">
@@ -133,59 +167,24 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             <form
               className="mt-8 space-y-5"
               noValidate
-              aria-busy={submission.isPending}
+              aria-busy={pending}
               onSubmit={(event) => void submit(event)}
             >
-              <div className="space-y-2">
-                <label
-                  className="block text-sm font-semibold"
-                  htmlFor="auth-email"
-                >
-                  Email address
-                </label>
-                <input
-                  className="auth-input"
-                  id="auth-email"
-                  name="email"
-                  type="email"
-                  autoComplete={registration ? 'email' : 'username'}
-                  aria-invalid={fieldError?.field === 'email'}
-                  aria-describedby={
-                    fieldError?.field === 'email' ? 'auth-error' : undefined
-                  }
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  className="block text-sm font-semibold"
-                  htmlFor="auth-password"
-                >
-                  Password
-                </label>
-                <input
-                  className="auth-input"
-                  id="auth-password"
-                  name="password"
-                  type="password"
-                  autoComplete={
-                    registration ? 'new-password' : 'current-password'
-                  }
-                  aria-invalid={fieldError?.field === 'password'}
-                  aria-describedby={
-                    fieldError?.field === 'password'
-                      ? 'auth-error'
-                      : passwordHint
-                  }
-                  required
-                />
-                {registration && (
-                  <p id="password-hint" className="text-sm text-muted">
-                    Use at least 12 characters.
-                  </p>
-                )}
-              </div>
+              <CredentialField
+                name="email"
+                label="Email address"
+                autoComplete={registration ? 'email' : 'username'}
+                invalid={error?.field === 'email'}
+              />
+              <CredentialField
+                name="password"
+                label="Password"
+                autoComplete={
+                  registration ? 'new-password' : 'current-password'
+                }
+                invalid={error?.field === 'password'}
+                hint={registration ? 'Use at least 12 characters.' : undefined}
+              />
 
               {error && (
                 <p
@@ -193,16 +192,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                   role="alert"
                   className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-900"
                 >
-                  {error}
+                  {error.message}
                 </p>
               )}
 
               <button
                 className="flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand disabled:cursor-wait disabled:opacity-70"
                 type="submit"
-                disabled={submission.isPending}
+                disabled={pending}
               >
-                {submission.isPending ? pendingLabel : submitLabel}
+                {pending ? pendingLabel : submitLabel}
               </button>
             </form>
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 
 export type AuthSession = {
@@ -6,24 +6,34 @@ export type AuthSession = {
   user: { id: string; email: string; role: 'USER' | 'ADMIN' };
 };
 
-type AuthContextValue = {
-  session: AuthSession | null;
-  setSession: (session: AuthSession | null) => void;
-};
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+const SessionContext = createContext<AuthSession | null | undefined>(undefined);
+const SessionWriterContext = createContext<
+  ((session: AuthSession | null) => void) | undefined
+>(undefined);
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<AuthSession | null>(null);
-  const auth = useMemo(() => ({ session, setSession }), [session]);
-
-  return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
+  return (
+    <SessionWriterContext.Provider value={setSession}>
+      <SessionContext.Provider value={session}>
+        {children}
+      </SessionContext.Provider>
+    </SessionWriterContext.Provider>
+  );
 }
 
-export function useAuth() {
-  const auth = useContext(AuthContext);
-  if (auth === null) {
+export function useAuthSession() {
+  const session = useContext(SessionContext);
+  if (session === undefined) {
     throw new Error('Authentication requires the app provider.');
   }
-  return auth;
+  return session;
+}
+
+export function useSetAuthSession() {
+  const setSession = useContext(SessionWriterContext);
+  if (setSession === undefined) {
+    throw new Error('Authentication requires the app provider.');
+  }
+  return setSession;
 }

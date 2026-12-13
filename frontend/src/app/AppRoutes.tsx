@@ -1,9 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuthSession } from '../auth/AuthProvider';
 import { AuthPage } from '../pages/AuthPage';
 
 function EventsLanding() {
-  const { session } = useAuth();
+  const session = useAuthSession();
   if (!session) {
     return <Navigate to="/login" replace />;
   }
