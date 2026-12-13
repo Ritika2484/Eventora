@@ -228,3 +228,18 @@ Captured from the production frontend build with Playwright.
 ### Mobile registration
 
 ![Eventora registration at 390 × 664, with a single-column form and password length guidance](docs/screenshots/registration-mobile.png)
+
+## My AI Usage
+
+I used Codex as my AI coding assistant for the Eventora work recorded in this conversation. My requests covered these parts of the project.
+
+| Area                                | What I asked Codex to help with                                                                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project setup and backend           | Set up Express, strict TypeScript, and PostgreSQL with Prisma. Write and run tests before implementing authentication, event operations, and booking.                              |
+| Booking correctness and performance | Test contention for the last seats, transaction rollback, concurrent cancellation, and idempotent retries. Measure query counts and review response fields and indexes.            |
+| Frontend                            | Plan the frontend in Red–Green–Refactor stages, implement the approved authentication stage, and add network regression tests for navigation, search, booking, and cancellation.   |
+| Verification and documentation      | Run the desktop and mobile checks and report issues before fixing them. Run the automated suites, produce reports, configure CI, and document the implementation with screenshots. |
+
+I asked Codex to stop at each frontend Red, Green, and meaningful Refactor stage and wait for approval. For the health endpoint, I first asked it to run the failing test and explain the failure. I then sent a separate request to implement the endpoint and rerun the test. For frontend authentication, I explicitly approved Green, scoped the changes to authentication, and asked Codex to preserve valid tests.
+
+I asked Codex to show actual test results. The [known limitations](#known-limitations) record the five frontend network regression failures and the gaps they expose.
