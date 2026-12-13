@@ -1,9 +1,9 @@
 import type { Request, RequestHandler, Response } from 'express';
 import { sendError } from '../http/errors.js';
+import { paginationSchema } from '../http/pagination.js';
 import { findUpcomingEvents } from './event-listing.service.js';
 import {
   eventFiltersSchema,
-  eventPaginationSchema,
   eventSearchSchema,
 } from './event-listing.validation.js';
 import { serializeEventListing } from './event-response.js';
@@ -22,7 +22,7 @@ async function sendUpcomingEvents(
   const pagination =
     page === undefined && limit === undefined
       ? undefined
-      : eventPaginationSchema.safeParse({ page, limit });
+      : paginationSchema.safeParse({ page, limit });
   if (pagination?.success === false) {
     return sendError(response, 400, 'Invalid event pagination.');
   }

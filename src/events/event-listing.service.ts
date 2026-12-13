@@ -1,13 +1,11 @@
 import { getPrisma } from '../db.js';
-import type {
-  EventFilters,
-  EventPagination,
-} from './event-listing.validation.js';
+import type { Pagination } from '../http/pagination.js';
+import type { EventFilters } from './event-listing.validation.js';
 import { publicEventSelect } from './event-response.js';
 
 type EventListingOptions = {
   filters?: EventFilters;
-  pagination?: EventPagination;
+  pagination?: Pagination;
   search?: string;
 };
 

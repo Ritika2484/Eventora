@@ -48,6 +48,8 @@ model Event {
   deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
   bookings       Booking[]
 
+  @@index([startsAt, id], map: "events_starts_at_id_idx")
+  @@index([title(ops: raw("gin_trgm_ops")), venue(ops: raw("gin_trgm_ops"))], type: Gin, map: "events_search_trgm_idx")
   @@map("events")
 }
 
@@ -63,7 +65,7 @@ model Booking {
   user       User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   event      Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
 
-  @@index([userId])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "bookings_user_created_at_id_idx")
   @@index([eventId])
   @@map("bookings")
 }

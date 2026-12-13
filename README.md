@@ -81,6 +81,8 @@ Each range bound is optional. Invalid values and reversed ranges return `400`. A
 
 Supply one non-blank `search` value. Missing, blank, or repeated values return `400`. A search with no matches returns an empty list, with `hasMore` set to `false` when pagination is enabled.
 
+The search index uses PostgreSQL `pg_trgm`. The database needs this extension available when running migrations.
+
 Administrators can supply an optional `venue` string when creating an event with `POST /api/events`.
 
 ### Update an event
@@ -106,6 +108,8 @@ Invalid IDs or request bodies return `400`. Missing or deleted events return `40
 ### View your bookings
 
 `GET /api/bookings/me` requires a bearer token and returns the signed-in user's bookings in descending `createdAt` order, with descending `id` as the tie-breaker. Users with no bookings receive `[]`. Booking history includes past and soft-deleted events.
+
+The response is an array for the requested `page` and `limit`. The defaults are page `1` and `20` bookings. The maximum page size is `50`. Invalid pagination returns `400`.
 
 Each record contains `id`, `quantity`, `totalPrice`, `createdAt`, and an `event` with `id`, `title`, and `startsAt`. The original booking total is a string with two decimal places. Legacy bookings can have `null` for `quantity`, and unscheduled events can have `null` for `startsAt`.
 

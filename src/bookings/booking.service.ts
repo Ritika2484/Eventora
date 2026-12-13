@@ -2,6 +2,7 @@ import { getPrisma } from '../db.js';
 import { maximumAvailableSeats } from '../events/event-seats.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { BookingStatus } from '../generated/prisma/enums.js';
+import type { Pagination } from '../http/pagination.js';
 
 const maximumBookingTotal = new Prisma.Decimal('9999999999.99');
 const bookingRecordSelect = {
@@ -19,18 +20,35 @@ const bookingTransactionOptions = {
 
 class BookingTotalLimitError extends Error {}
 
-export function findBookingsForUser(userId: string) {
-  return getPrisma().booking.findMany({
-    where: { userId },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: {
-      id: true,
-      quantity: true,
-      totalPrice: true,
-      createdAt: true,
-      event: { select: { id: true, title: true, startsAt: true } },
-    },
-  });
+export async function findBookingsForUser(
+  userId: string,
+  { offset, limit }: Pagination,
+) {
+  const rows = await getPrisma().$queryRaw<
+    {
+      id: string;
+      quantity: number | null;
+      totalPrice: Prisma.Decimal;
+      createdAt: Date;
+      eventId: string;
+      title: string | null;
+      startsAt: Date | null;
+    }[]
+  >`
+    SELECT booking."id", booking."quantity", booking."total_price" AS "totalPrice",
+           booking."created_at" AS "createdAt", event."id" AS "eventId",
+           event."title", event."starts_at" AS "startsAt"
+    FROM "bookings" AS booking
+    JOIN "events" AS event ON event."id" = booking."event_id"
+    WHERE booking."user_id" = ${userId}::uuid
+    ORDER BY booking."created_at" DESC, booking."id" DESC
+    LIMIT ${limit} OFFSET ${offset}
+  `;
+
+  return rows.map(({ eventId, title, startsAt, ...booking }) => ({
+    ...booking,
+    event: { id: eventId, title, startsAt },
+  }));
 }
 
 export async function reserveTickets(

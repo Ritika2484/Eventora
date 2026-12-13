@@ -95,17 +95,15 @@ afterAll(async () => {
   }
 });
 
-function expectHistoryReadBudget() {
-  const reads = queries.filter(({ query }) => /\bSELECT\b/i.test(query));
-  expect(reads.length).toBeGreaterThanOrEqual(1);
-  expect(reads.length).toBeLessThanOrEqual(2);
-  for (const { query } of reads) {
-    expect(query).not.toMatch(/\bCOUNT\s*\(/i);
-  }
-  return reads;
+function expectHistoryRead() {
+  expect(queries).toHaveLength(1);
+  const [read] = queries;
+  expect(read.query).toMatch(/^\s*SELECT\b/i);
+  expect(read.query).not.toMatch(/\bCOUNT\s*\(/i);
+  return read;
 }
 
-it('returns only the signed-in user’s booking history with event details in at most two reads', async () => {
+it('returns only the signed-in user’s booking history with event details in one bounded read', async () => {
   const response = await request(app)
     .get('/api/bookings/me')
     .set('Authorization', `Bearer ${token}`);
@@ -125,32 +123,33 @@ it('returns only the signed-in user’s booking history with event details in at
     })),
   );
 
-  expectHistoryReadBudget();
+  expect(postgresRowLimit(expectHistoryRead())).toBe(20);
 });
 
-it('bounds the booking history query when a limit is requested', async () => {
-  const limit = 2;
-  const response = await request(app)
-    .get('/api/bookings/me')
-    .query({ limit })
-    .set('Authorization', `Bearer ${token}`);
+it.each([1, 2])(
+  'bounds the booking history query for page %i',
+  async (page) => {
+    const limit = 2;
+    const response = await request(app)
+      .get('/api/bookings/me')
+      .query({ page, limit })
+      .set('Authorization', `Bearer ${token}`);
 
-  expect(response.status).toBe(200);
-  const bookingRead = expectHistoryReadBudget().find(({ query }) =>
-    /\bFROM\s+(?:(?:"[^"]+"|\w+)\.)?"?bookings\b/i.test(query),
-  );
-  if (!bookingRead) {
-    throw new Error('Expected a SQL read from the bookings table.');
-  }
-  const rows = postgresRowLimit(bookingRead);
-  expect(
-    rows,
-    'The booking history SELECT must include a row limit.',
-  ).toBeDefined();
-  expect(rows).toBeGreaterThan(0);
-  expect(rows).toBeLessThanOrEqual(limit + 1);
-  expect(response.body).toHaveLength(limit);
-});
+    expect(response.status).toBe(200);
+    const bookingRead = expectHistoryRead();
+    expect(bookingRead.query).toMatch(
+      /\bFROM\s+(?:(?:"[^"]+"|\w+)\.)?"?bookings\b/i,
+    );
+    expect(postgresRowLimit(bookingRead)).toBe(limit);
+    const offset = (page - 1) * limit;
+    expect(response.body).toMatchObject(
+      fixtures
+        .toReversed()
+        .slice(offset, offset + limit)
+        .map(({ booking }) => ({ id: booking.id })),
+    );
+  },
+);
 
 it('returns an empty list for a signed-in user without bookings', async () => {
   const response = await request(app)
@@ -160,7 +159,18 @@ it('returns an empty list for a signed-in user without bookings', async () => {
 
   expect(response.status).toBe(200);
   expect(response.body).toEqual([]);
-  expect(expectHistoryReadBudget()).toHaveLength(1);
+  expectHistoryRead();
+});
+
+it('rejects excessive booking page sizes before querying', async () => {
+  const response = await request(app)
+    .get('/api/bookings/me')
+    .query({ limit: 51 })
+    .set('Authorization', `Bearer ${token}`);
+
+  expect(response.status).toBe(400);
+  expect(response.body).toEqual({ error: 'Invalid booking pagination.' });
+  expect(queries).toHaveLength(0);
 });
 
 it('rejects an unauthenticated request before querying bookings', async () => {

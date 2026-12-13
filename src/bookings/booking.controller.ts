@@ -5,6 +5,7 @@ import { sendUnauthorized } from '../auth/auth-errors.js';
 import { eventIdSchema } from '../events/event-fields.validation.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { sendError } from '../http/errors.js';
+import { paginationSchema } from '../http/pagination.js';
 import {
   cancelBooking,
   findBookingsForUser,
@@ -68,13 +69,18 @@ async function sendBooking(
   }
 }
 
-export const listMyBookings: RequestHandler = async (_request, response) => {
+export const listMyBookings: RequestHandler = async (request, response) => {
   const userId = requireBookingUserId(response);
   if (userId === null) {
     return;
   }
 
-  const bookings = await findBookingsForUser(userId);
+  const pagination = paginationSchema.safeParse(request.query);
+  if (!pagination.success) {
+    return sendError(response, 400, 'Invalid booking pagination.');
+  }
+
+  const bookings = await findBookingsForUser(userId, pagination.data);
   response.json(bookings.map(serializeBooking));
 };
 
