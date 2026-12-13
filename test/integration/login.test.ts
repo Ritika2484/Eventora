@@ -11,6 +11,7 @@ const { default: app } = await import('../../src/app.js');
 const prisma = getPrisma();
 const fixtureEmails = new Set<string>();
 const stringMatcher: unknown = expect.any(String);
+const numberMatcher: unknown = expect.any(Number);
 
 afterEach(async () => {
   const emails = [...fixtureEmails];
@@ -69,8 +70,12 @@ it('returns a signed JWT and minimal user information for valid credentials', as
   );
   const payloadText = Buffer.from(encodedPayload, 'base64url').toString('utf8');
   const payload: unknown = JSON.parse(payloadText);
-  expect(header).toMatchObject({ alg: 'HS256' });
-  expect(payload).toMatchObject({ sub: user.id });
+  expect(header).toEqual({ alg: 'HS256', typ: 'JWT' });
+  expect(payload).toEqual({
+    sub: user.id,
+    iat: numberMatcher,
+    exp: numberMatcher,
+  });
   expect(payloadText).not.toContain(password);
   expect(payloadText).not.toContain(passwordHash);
 });

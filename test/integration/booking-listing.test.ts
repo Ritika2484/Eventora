@@ -31,6 +31,8 @@ const fixtures = Array.from({ length: 4 }, (_, index) => {
       id: eventId,
       code: eventId.replaceAll('-', '').slice(0, 12).toUpperCase(),
       title: `Booking listing concert ${index + 1}`,
+      venue: 'Juniper Hall',
+      category: 'concerts',
       startsAt: new Date(Date.UTC(year, 5, index + 1)),
       availableSeats: 8,
       ticketPrice: '19.95',
@@ -58,6 +60,7 @@ beforeAll(async () => {
     data: userIds.map((id) => ({
       id,
       email: `booking-list-${id}@example.test`,
+      passwordHash: `private-hash-${id}`,
     })),
   });
   await prisma.event.createMany({ data: fixtures.map(({ event }) => event) });
@@ -103,25 +106,27 @@ function expectHistoryRead() {
   return read;
 }
 
+function publicBooking({ booking, event }: (typeof fixtures)[number]) {
+  return {
+    id: booking.id,
+    quantity: booking.quantity,
+    totalPrice: booking.totalPrice,
+    createdAt: booking.createdAt.toISOString(),
+    event: {
+      id: event.id,
+      title: event.title,
+      startsAt: event.startsAt.toISOString(),
+    },
+  };
+}
+
 it('returns only the signed-in user’s booking history with event details in one bounded read', async () => {
   const response = await request(app)
     .get('/api/bookings/me')
     .set('Authorization', `Bearer ${token}`);
 
   expect(response.status).toBe(200);
-  expect(response.body).toEqual(
-    fixtures.toReversed().map(({ booking, event }) => ({
-      id: booking.id,
-      quantity: booking.quantity,
-      totalPrice: booking.totalPrice,
-      createdAt: booking.createdAt.toISOString(),
-      event: {
-        id: event.id,
-        title: event.title,
-        startsAt: event.startsAt.toISOString(),
-      },
-    })),
-  );
+  expect(response.body).toEqual(fixtures.toReversed().map(publicBooking));
 
   expect(postgresRowLimit(expectHistoryRead())).toBe(20);
 });
@@ -142,11 +147,11 @@ it.each([1, 2])(
     );
     expect(postgresRowLimit(bookingRead)).toBe(limit);
     const offset = (page - 1) * limit;
-    expect(response.body).toMatchObject(
+    expect(response.body).toEqual(
       fixtures
         .toReversed()
         .slice(offset, offset + limit)
-        .map(({ booking }) => ({ id: booking.id })),
+        .map(publicBooking),
     );
   },
 );

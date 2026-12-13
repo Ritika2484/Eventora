@@ -73,7 +73,7 @@ it('registers a normal user and keeps the password private', async () => {
   expect(user.passwordHash).toBeTruthy();
   expect(user.passwordHash).not.toBe(input.password);
   expectNoSecrets(response, user.passwordHash ?? '');
-  expect(response.body).toMatchObject({
+  expect(response.body).toEqual({
     id: user.id,
     email: user.email,
     role: 'USER',

@@ -28,11 +28,20 @@ function eventFixture(title: string, daysFromNow: number) {
 
 const earlier = eventFixture(`Evening ${titleTerm} Concert`, 2);
 const later = eventFixture(`Matinee ${titleTerm} Concert`, 3);
+const contractEvent = {
+  ...eventFixture('Discovery contract concert', 2),
+  venue: 'Juniper Hall',
+  category: `contract-${randomUUID()}`,
+};
 
 beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
   await prisma.user.create({
-    data: { id: userId, email: `event-search-${userId}@example.test` },
+    data: {
+      id: userId,
+      email: `event-search-${userId}@example.test`,
+      passwordHash: `private-hash-${userId}`,
+    },
   });
   await prisma.event.createMany({
     data: [
@@ -44,15 +53,27 @@ beforeAll(async () => {
         deletedAt: new Date(),
       },
       earlier,
+      contractEvent,
     ],
+  });
+  await prisma.booking.create({
+    data: {
+      eventId: contractEvent.id,
+      userId,
+      quantity: 1,
+      totalPrice: contractEvent.ticketPrice,
+    },
   });
   token = await signAccessToken(userId);
 });
 
 afterAll(async () => {
   try {
-    await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
-    await prisma.user.deleteMany({ where: { id: userId } });
+    await prisma.$transaction([
+      prisma.booking.deleteMany({ where: { eventId: contractEvent.id } }),
+      prisma.event.deleteMany({ where: { id: { in: eventIds } } }),
+      prisma.user.deleteMany({ where: { id: userId } }),
+    ]);
   } finally {
     vi.unstubAllEnvs();
     await prisma.$disconnect();
@@ -71,6 +92,31 @@ function expectEventIds(response: Response, ids: string[]) {
   const events = response.body as { id: string }[];
   expect(events.map(({ id }) => id)).toEqual(ids);
 }
+
+it.each([
+  { path: '/api/events', query: { category: contractEvent.category } },
+  {
+    path: '/api/events/search',
+    query: { category: contractEvent.category, search: contractEvent.title },
+  },
+])('returns only public event fields from $path', async ({ path, query }) => {
+  const response = await request(app)
+    .get(path)
+    .query(query)
+    .set('Authorization', `Bearer ${token}`);
+
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual([
+    {
+      id: contractEvent.id,
+      code: contractEvent.code,
+      title: contractEvent.title,
+      startsAt: contractEvent.startsAt.toISOString(),
+      availableSeats: contractEvent.availableSeats,
+      ticketPrice: contractEvent.ticketPrice,
+    },
+  ]);
+});
 
 it('requires authentication to search events', async () => {
   const response = await request(app)

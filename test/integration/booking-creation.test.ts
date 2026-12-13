@@ -256,7 +256,10 @@ it('cancels a confirmed booking before the event starts and restores exactly its
   expect(response.status).toBe(200);
   expect(response.body).toEqual({
     booking: {
-      ...booking,
+      id: booking.id,
+      eventId: booking.eventId,
+      userId: booking.userId,
+      quantity: reservedQuantity,
       status: 'CANCELLED',
       totalPrice: booking.totalPrice.toFixed(2),
       createdAt: booking.createdAt.toISOString(),
