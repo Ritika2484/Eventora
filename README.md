@@ -133,7 +133,7 @@ npm test --workspace frontend
 npm run build --workspace frontend
 ```
 
-`frontend/src/app` holds the router and query providers, `frontend/src/styles` holds Tailwind CSS, and `frontend/src/test` holds the React Testing Library setup and smoke test. `frontend/src/pages` is reserved for future pages.
+The login and registration pages use the Express API. Vite development and preview forward `/api` requests to `127.0.0.1:3000`. In production, serve the frontend and `/api` on the same origin.
 
 ## Run checks
 

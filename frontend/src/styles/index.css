@@ -1,1 +1,92 @@
 @import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Geist', 'Segoe UI', system-ui, sans-serif;
+  --color-ink: #1d183c;
+  --color-muted: #5e5875;
+  --color-canvas: #f6f4ff;
+  --color-edge: #e3def1;
+  --color-brand: #5333ca;
+  --color-brand-hover: #4226a8;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+}
+
+@layer components {
+  .auth-input {
+    @apply min-h-12 w-full rounded-xl border border-edge bg-white px-4 py-3 text-base outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20 aria-invalid:border-rose-600;
+  }
+
+  .auth-panel {
+    background:
+      radial-gradient(ellipse at 92% 83%, #7449e1, transparent 63%),
+      linear-gradient(145deg, #201342, #352371 72%, #3e2b8e);
+  }
+
+  .auth-brand-mark {
+    width: 1.5rem;
+    height: 1rem;
+    border-radius: 0.23rem;
+    background: #ded0ff;
+    mask: radial-gradient(circle at 0 50%, transparent 0.18rem, #000 0.2rem);
+    transform: rotate(-16deg);
+  }
+
+  .auth-illustration {
+    position: absolute;
+    inset: 0;
+    place-items: center;
+    pointer-events: none;
+    background: repeating-radial-gradient(
+      circle at 58% 61%,
+      transparent 0 2.25rem,
+      #e2d9ff16 2.28rem 2.32rem
+    );
+  }
+
+  .auth-ticket {
+    grid-area: 1 / 1;
+    position: relative;
+    width: 62%;
+    aspect-ratio: 2;
+    border-radius: 1.2rem;
+    box-shadow: 0 2rem 4rem #190d4859;
+  }
+
+  .auth-ticket-back {
+    background: linear-gradient(110deg, #7c52f0, #b993ff);
+    transform: translate(4%, 12%) rotate(17deg);
+  }
+
+  .auth-ticket-front {
+    background: linear-gradient(112deg, #f5edff, #bba0fa);
+    transform: translate(-4%, -6%) rotate(-15deg);
+  }
+
+  .auth-ticket-front::after {
+    position: absolute;
+    top: 29%;
+    left: 12%;
+    width: 37%;
+    height: 42%;
+    border-radius: 0.25rem;
+    background: repeating-linear-gradient(
+      90deg,
+      #50339e 0 4%,
+      transparent 4% 9%,
+      #50339e 9% 11%,
+      transparent 11% 16%
+    );
+    content: '';
+  }
+
+  .auth-ticket-stub {
+    position: absolute;
+    inset: 13% 27% 13% auto;
+    border-left: 2px dashed #6748b587;
+  }
+}
