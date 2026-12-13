@@ -95,6 +95,8 @@ export const cancelMyBooking: RequestHandler = async (request, response) => {
       return sendError(response, 404, 'Booking not found.');
     case 'already-cancelled':
       return sendError(response, 409, 'Booking has already been cancelled.');
+    case 'booking-changed':
+      return sendError(response, 409, 'Booking changed during cancellation.');
     case 'quantity-unavailable':
       return sendError(
         response,

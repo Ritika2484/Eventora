@@ -110,6 +110,7 @@ export async function cancelBooking(bookingId: string, userId: string) {
   const prisma = getPrisma();
   const ownedBooking = { id: bookingId, userId };
   const result = await prisma.$transaction(async (transaction) => {
+    // Lock the event first, as in ticket reservations.
     const [reservation] = await transaction.$queryRaw<
       {
         eventId: string;
@@ -125,7 +126,7 @@ export async function cancelBooking(bookingId: string, userId: string) {
       WHERE booking."id" = ${bookingId}::uuid
         AND booking."user_id" = ${userId}::uuid
         AND booking."status" = ${BookingStatus.CONFIRMED}::"booking_status"
-      FOR NO KEY UPDATE OF booking, event
+      FOR NO KEY UPDATE OF event
     `;
     if (!reservation) {
       return { status: 'not-cancelled' } as const;
@@ -146,11 +147,20 @@ export async function cancelBooking(bookingId: string, userId: string) {
       return { status: 'started' } as const;
     }
 
-    const booking = await transaction.booking.update({
-      where: ownedBooking,
+    const [booking] = await transaction.booking.updateManyAndReturn({
+      where: {
+        ...ownedBooking,
+        eventId,
+        quantity,
+        status: BookingStatus.CONFIRMED,
+      },
       data: { status: BookingStatus.CANCELLED },
       select: { ...bookingRecordSelect, status: true },
     });
+    if (!booking) {
+      return { status: 'not-cancelled' } as const;
+    }
+
     const event = await transaction.event.update({
       where: { id: eventId },
       data: { availableSeats: { increment: quantity } },
@@ -169,7 +179,15 @@ export async function cancelBooking(bookingId: string, userId: string) {
 
   const booking = await prisma.booking.findUnique({
     where: ownedBooking,
-    select: { id: true },
+    select: { status: true },
   });
-  return { status: booking ? 'already-cancelled' : 'not-found' } as const;
+  if (!booking) {
+    return { status: 'not-found' } as const;
+  }
+  return {
+    status:
+      booking.status === BookingStatus.CANCELLED
+        ? 'already-cancelled'
+        : 'booking-changed',
+  } as const;
 }

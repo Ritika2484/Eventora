@@ -92,6 +92,61 @@ async function readBookingState(eventId: string) {
   return { ...event, bookings };
 }
 
+async function sendRequestsWithRowLock(
+  lockQuery: Prisma.Sql,
+  startRequests: () => [request.Test, request.Test],
+  checkLockOrder?: Prisma.Sql,
+) {
+  let attempts: Promise<PromiseSettledResult<request.Response>[]> =
+    Promise.resolve([]);
+
+  try {
+    await prisma.$transaction(
+      async (transaction) => {
+        const [{ pid }] =
+          await transaction.$queryRaw<[{ pid: number }]>(lockQuery);
+        attempts = Promise.allSettled(startRequests());
+
+        // The second request may wait behind the first rather than the lock holder.
+        await expect
+          .poll(
+            async () => {
+              const [{ count }] = await prisma.$queryRaw<[{ count: number }]>`
+                WITH RECURSIVE blocked(pid) AS (
+                  SELECT ${pid}::integer
+                  UNION
+                  SELECT activity.pid FROM pg_stat_activity AS activity
+                  JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
+                  WHERE activity.datname = current_database()
+                )
+                SELECT (count(*) - 1)::integer AS count FROM blocked
+              `;
+              return count;
+            },
+            { timeout: 5_000 },
+          )
+          .toBe(2);
+
+        if (checkLockOrder) {
+          await transaction.$queryRaw(checkLockOrder);
+        }
+      },
+      { timeout: 10_000 },
+    );
+  } finally {
+    await attempts;
+  }
+
+  return (await attempts).map((attempt) => {
+    if (attempt.status === 'rejected') {
+      throw new Error('Concurrent booking request failed.', {
+        cause: attempt.reason,
+      });
+    }
+    return attempt.value;
+  });
+}
+
 it.each(['event', 'booking'])(
   'books two tickets through the %s route, leaves eight seats, and stores the exact total',
   async (route) => {
@@ -224,22 +279,50 @@ it('cancels a confirmed booking before the event starts and restores exactly its
 
 it('restores seats only once when two requests cancel the same booking', async () => {
   const eventId = await createTestEvent();
-  expect((await bookTickets(eventId, 3)).status).toBe(201);
-  const {
-    bookings: [booking],
-  } = await readBookingState(eventId);
-
-  const responses = await Promise.all([
-    cancelBooking(booking.id),
-    cancelBooking(booking.id),
-  ]);
-
-  expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
-  expect(await readBookingState(eventId)).toMatchObject({
-    availableSeats: 10,
-    bookings: [{ id: booking.id, status: 'CANCELLED' }],
+  const reservedQuantity = 3;
+  expect((await bookTickets(eventId, reservedQuantity)).status).toBe(201);
+  const before = await readBookingState(eventId);
+  const [booking] = before.bookings;
+  expect(before.availableSeats).toBe(7);
+  expect(booking).toMatchObject({
+    status: 'CONFIRMED',
+    quantity: reservedQuantity,
   });
-});
+
+  const responses = await sendRequestsWithRowLock(
+    Prisma.sql`
+      SELECT pg_backend_pid() AS pid FROM "events"
+      WHERE "id" = ${eventId}::uuid FOR UPDATE
+    `,
+    () => [cancelBooking(booking.id), cancelBooking(booking.id)],
+    Prisma.sql`
+      SELECT "id" FROM "bookings"
+      WHERE "id" = ${booking.id}::uuid FOR NO KEY UPDATE NOWAIT
+    `,
+  );
+
+  const [success, conflict] = responses.toSorted((a, b) => a.status - b.status);
+  const expectedSeats = before.availableSeats + reservedQuantity;
+  expect(success.status).toBe(200);
+  expect(success.body).toMatchObject({
+    availableSeats: expectedSeats,
+    booking: {
+      id: booking.id,
+      status: 'CANCELLED',
+      quantity: reservedQuantity,
+    },
+  });
+  expect(conflict.status).toBe(409);
+  expect(conflict.body).toEqual({
+    error: 'Booking has already been cancelled.',
+  });
+  expect(await readBookingState(eventId)).toMatchObject({
+    availableSeats: expectedSeats,
+    bookings: [
+      { id: booking.id, status: 'CANCELLED', quantity: reservedQuantity },
+    ],
+  });
+}, 15_000);
 
 it('rejects cancellation at the event start time before writing the booking or inventory', async () => {
   const eventId = await createTestEvent();
@@ -328,53 +411,13 @@ it('prevents two concurrent bookings from reserving more seats than are availabl
 
 it('lets only one of two users reserve the last two seats under contention', async () => {
   const eventId = await createTestEvent({ availableSeats: 2 });
-  let attempts: Promise<PromiseSettledResult<request.Response>[]> =
-    Promise.resolve([]);
-
-  try {
-    await prisma.$transaction(
-      async (transaction) => {
-        const [{ pid }] = await transaction.$queryRaw<[{ pid: number }]>`
-        SELECT pg_backend_pid() AS pid FROM "events"
-        WHERE "id" = ${eventId}::uuid FOR UPDATE
-      `;
-        attempts = Promise.allSettled([
-          bookTickets(eventId, 2),
-          bookTickets(eventId, 2, otherToken),
-        ]);
-
-        // PostgreSQL can queue the second writer behind the first waiting writer.
-        await expect
-          .poll(
-            async () => {
-              const [{ count }] = await prisma.$queryRaw<[{ count: number }]>`
-          WITH RECURSIVE blocked(pid) AS (
-            SELECT ${pid}::integer
-            UNION
-            SELECT activity.pid FROM pg_stat_activity AS activity
-            JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid))
-            WHERE activity.datname = current_database()
-          )
-          SELECT (count(*) - 1)::integer AS count FROM blocked
-        `;
-              return count;
-            },
-            { timeout: 5_000 },
-          )
-          .toBe(2);
-      },
-      { timeout: 10_000 },
-    );
-  } finally {
-    await attempts;
-  }
-
-  const [first, second] = (await attempts).map((attempt) => {
-    if (attempt.status === 'rejected') {
-      throw new Error('Booking request failed.', { cause: attempt.reason });
-    }
-    return attempt.value;
-  });
+  const [first, second] = await sendRequestsWithRowLock(
+    Prisma.sql`
+      SELECT pg_backend_pid() AS pid FROM "events"
+      WHERE "id" = ${eventId}::uuid FOR UPDATE
+    `,
+    () => [bookTickets(eventId, 2), bookTickets(eventId, 2, otherToken)],
+  );
   const [winner, loser] = [first, second].sort((a, b) => a.status - b.status);
   const winnerId = winner === first ? userId : otherUserId;
   expect(winner.status).toBe(201);
