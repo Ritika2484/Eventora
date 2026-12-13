@@ -3,7 +3,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
 import { signAccessToken } from '../../src/auth/jwt.js';
-import { reserveTickets } from '../../src/bookings/booking.service.js';
+import {
+  cancelBooking as cancelBookingInDatabase,
+  reserveTickets,
+} from '../../src/bookings/booking.service.js';
 import { getPrisma } from '../../src/db.js';
 import { Prisma } from '../../src/generated/prisma/client.js';
 
@@ -370,6 +373,52 @@ it('rejects cancellation at the event start time before writing the booking or i
     await prisma.$executeRaw`DROP TRIGGER IF EXISTS ${triggerName} ON "events"`;
     await prisma.$executeRaw`DROP TRIGGER IF EXISTS ${triggerName} ON "bookings"`;
     await prisma.$executeRaw`DROP FUNCTION ${triggerName}()`;
+  }
+});
+
+it('rolls back the booking status and inventory when seat restoration fails', async () => {
+  const eventId = await createTestEvent();
+  expect((await bookTickets(eventId, 3)).status).toBe(201);
+  const before = await readBookingState(eventId);
+  expect(before).toMatchObject({
+    availableSeats: 7,
+    bookings: [{ status: 'CONFIRMED', quantity: 3 }],
+  });
+  const [booking] = before.bookings;
+  const triggerName = Prisma.raw(
+    `"test_restore_failure_${eventId.replaceAll('-', '')}"`,
+  );
+  const fixtureEventId = Prisma.raw(`'${eventId}'::uuid`);
+  const fixtureBookingId = Prisma.raw(`'${booking.id}'::uuid`);
+
+  await prisma.$transaction([
+    prisma.$executeRaw`
+      CREATE FUNCTION ${triggerName}() RETURNS trigger
+      LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+      BEGIN
+        RAISE EXCEPTION 'Forced seat restoration failure from % to % with booking status %',
+          OLD."available_seats", NEW."available_seats",
+          (SELECT "status" FROM "bookings" WHERE "id" = ${fixtureBookingId});
+      END;
+      $$
+    `,
+    prisma.$executeRaw`
+      CREATE TRIGGER ${triggerName} AFTER UPDATE OF "available_seats" ON "events"
+      FOR EACH ROW WHEN (NEW."id" = ${fixtureEventId})
+      EXECUTE FUNCTION ${triggerName}()
+    `,
+  ]);
+
+  try {
+    await expect(cancelBookingInDatabase(booking.id, userId)).rejects.toThrow(
+      'Forced seat restoration failure from 7 to 10 with booking status CANCELLED',
+    );
+    await expect(readBookingState(eventId)).resolves.toEqual(before);
+  } finally {
+    await prisma.$transaction([
+      prisma.$executeRaw`DROP TRIGGER ${triggerName} ON "events"`,
+      prisma.$executeRaw`DROP FUNCTION ${triggerName}()`,
+    ]);
   }
 });
 
