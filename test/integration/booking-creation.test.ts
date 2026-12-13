@@ -248,7 +248,11 @@ it('cancels a confirmed booking before the event starts and restores exactly its
   });
 
   const otherUserResponse = await cancelBooking(booking.id, otherToken);
+  const missingBookingResponse = await cancelBooking(randomUUID(), otherToken);
   expect(otherUserResponse.status).toBe(404);
+  expect(missingBookingResponse.status).toBe(404);
+  expect(otherUserResponse.body).toEqual({ error: 'Booking not found.' });
+  expect(missingBookingResponse.body).toEqual(otherUserResponse.body);
   await expect(readBookingState(eventId)).resolves.toEqual(before);
 
   const response = await cancelBooking(booking.id);

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { SignJWT } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import app from '../../src/app.js';
@@ -17,11 +18,12 @@ const normalUser = {
   role: 'USER',
 } as const;
 const fixtureEvents: { code: string; title: string }[] = [];
+const jwtSecret = randomBytes(32).toString('base64url');
 let adminToken: string;
 let normalUserToken: string;
 
 beforeAll(async () => {
-  vi.stubEnv('JWT_SECRET', randomBytes(32).toString('base64url'));
+  vi.stubEnv('JWT_SECRET', jwtSecret);
   await prisma.user.createMany({ data: [admin, normalUser] });
   [adminToken, normalUserToken] = await Promise.all([
     signAccessToken(admin.id),
@@ -170,5 +172,20 @@ it('forbids a normal user from creating an event', async () => {
   const response = await createEvent(input, normalUserToken);
 
   expect(response.status).toBe(403);
+  await expectEventNotStored(input);
+});
+
+it('uses the stored user role even when a signed token claims administrator access', async () => {
+  const tokenWithAdminClaim = await new SignJWT({ role: 'ADMIN' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(normalUser.id)
+    .setExpirationTime('1h')
+    .sign(Buffer.from(jwtSecret));
+  const input = eventInput();
+
+  const response = await createEvent(input, tokenWithAdminClaim);
+
+  expect(response.status).toBe(403);
+  expect(response.body).toEqual({ error: 'Forbidden.' });
   await expectEventNotStored(input);
 });

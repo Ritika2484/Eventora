@@ -178,10 +178,20 @@ it('rejects excessive booking page sizes before querying', async () => {
   expect(queries).toHaveLength(0);
 });
 
-it('rejects an unauthenticated request before querying bookings', async () => {
-  const response = await request(app).get('/api/bookings/me');
+it.each([
+  { reason: 'missing', authorization: undefined },
+  { reason: 'invalid', authorization: 'Bearer invalid-token' },
+])(
+  'rejects a $reason token before querying bookings',
+  async ({ authorization }) => {
+    const history = request(app).get('/api/bookings/me');
+    const response = await (authorization
+      ? history.set('Authorization', authorization)
+      : history);
 
-  expect(response.status).toBe(401);
-  expect(response.headers['www-authenticate']).toBe('Bearer');
-  expect(queries).toHaveLength(0);
-});
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: 'Unauthorized.' });
+    expect(response.headers['www-authenticate']).toBe('Bearer');
+    expect(queries).toHaveLength(0);
+  },
+);

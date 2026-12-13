@@ -82,3 +82,47 @@ it('rejects a client-supplied booking total before any database operation', asyn
   expect(databaseOperation).not.toHaveBeenCalled();
   expect(response.status).toBe(400);
 });
+
+it.each([
+  {
+    reason: 'oversized',
+    status: 413,
+    body: '{"quantity":2}' + ' '.repeat(100 * 1024),
+  },
+  { reason: 'malformed', status: 400, body: '{"quantity":2' },
+])(
+  'rejects a $reason JSON booking body before any database operation',
+  async ({ status, body }) => {
+    const response = await request(app)
+      .post(`/api/events/${eventId}/book`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/json')
+      .send(body);
+
+    expect(response.status).toBe(status);
+    expect(response.body).toEqual({ error: 'Invalid booking request.' });
+    expect(databaseOperation).not.toHaveBeenCalled();
+  },
+);
+
+it('rejects a client-supplied booking owner before any database operation', async () => {
+  const response = await request(app)
+    .post('/api/bookings')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ eventId, quantity: 2, userId: randomUUID() });
+
+  expect(response.status).toBe(400);
+  expect(response.body).toEqual({ error: 'Invalid booking request.' });
+  expect(databaseOperation).not.toHaveBeenCalled();
+});
+
+it('rejects unauthenticated cancellation before reading or changing a booking', async () => {
+  const response = await request(app).post(
+    `/api/bookings/${randomUUID()}/cancel`,
+  );
+
+  expect(response.status).toBe(401);
+  expect(response.body).toEqual({ error: 'Unauthorized.' });
+  expect(response.headers['www-authenticate']).toBe('Bearer');
+  expect(databaseOperation).not.toHaveBeenCalled();
+});

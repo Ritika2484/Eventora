@@ -6,10 +6,13 @@ import { requireAuth } from '../src/auth/auth.middleware.js';
 import { signAccessToken } from '../src/auth/jwt.js';
 import { loginRouter } from '../src/auth/login.js';
 
-const findUser = vi.hoisted(() => vi.fn());
+const { createUser, findUser } = vi.hoisted(() => ({
+  createUser: vi.fn(),
+  findUser: vi.fn(),
+}));
 
 vi.mock('../src/db.js', () => ({
-  getPrisma: () => ({ user: { findUnique: findUser } }),
+  getPrisma: () => ({ user: { create: createUser, findUnique: findUser } }),
 }));
 
 // Use the real app's error handling on a test-only protected route.
@@ -42,6 +45,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  createUser.mockReset();
   findUser.mockReset();
   app.set('env', appEnvironment);
 });
@@ -74,14 +78,46 @@ it('returns a JSON validation error for invalid registration details', async () 
   expectErrorResponse(response, 400, 'Invalid registration details.');
 });
 
-it('returns a JSON validation error for a malformed login body', async () => {
-  const response = await request(app)
-    .post('/api/auth/login')
-    .set('Content-Type', 'application/json')
-    .send('{"email":');
+it.each([
+  { action: 'login', message: 'Invalid login request.' },
+  { action: 'register', message: 'Invalid registration request.' },
+])(
+  'rejects an oversized $action body before accessing users',
+  async ({ action, message }) => {
+    const body = JSON.stringify(credentials) + ' '.repeat(100 * 1024);
+    const response = await request(app)
+      .post(`/api/auth/${action}`)
+      .set('Content-Type', 'application/json')
+      .send(body);
 
-  expectErrorResponse(response, 400, 'Invalid login request.');
-});
+    expectErrorResponse(response, 413, message);
+    expect(findUser).not.toHaveBeenCalled();
+    expect(createUser).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { reason: 'truncated JSON', body: '{"email":' },
+  { reason: 'a JSON array', body: '[]' },
+  {
+    reason: 'an object-valued password',
+    body: JSON.stringify({
+      ...credentials,
+      password: { value: credentials.password },
+    }),
+  },
+])(
+  'rejects a login body containing $reason before looking up the user',
+  async ({ body }) => {
+    const response = await request(app)
+      .post('/api/auth/login')
+      .set('Content-Type', 'application/json')
+      .send(body);
+
+    expectErrorResponse(response, 400, 'Invalid login request.');
+    expect(findUser).not.toHaveBeenCalled();
+  },
+);
 
 it('returns a JSON authentication error with a Bearer challenge', async () => {
   const response = await request(app).get(protectedPath);
