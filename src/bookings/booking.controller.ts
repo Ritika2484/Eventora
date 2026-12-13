@@ -3,9 +3,12 @@ import type { ParamsDictionary } from 'express-serve-static-core';
 import { z } from 'zod';
 import { sendUnauthorized } from '../auth/auth-errors.js';
 import { eventIdSchema } from '../events/event-fields.validation.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import { sendError } from '../http/errors.js';
 import { paginationSchema } from '../http/pagination.js';
+import {
+  serializeBookingHistory,
+  serializeBookingReceipt,
+} from './booking-response.js';
 import {
   cancelBooking,
   findBookingsForUser,
@@ -25,13 +28,6 @@ function requireBookingUserId(response: Response) {
   }
   sendUnauthorized(response);
   return null;
-}
-
-function serializeBooking<Booking extends { totalPrice: Prisma.Decimal }>({
-  totalPrice,
-  ...booking
-}: Booking) {
-  return { ...booking, totalPrice: totalPrice.toFixed(2) };
 }
 
 async function sendBooking(
@@ -63,7 +59,7 @@ async function sendBooking(
       return sendUnauthorized(response);
     case 'booked':
       response.status(201).json({
-        booking: serializeBooking(result.booking),
+        booking: serializeBookingReceipt(result.booking),
         availableSeats: result.availableSeats,
       });
   }
@@ -81,7 +77,7 @@ export const listMyBookings: RequestHandler = async (request, response) => {
   }
 
   const bookings = await findBookingsForUser(userId, pagination.data);
-  response.json(bookings.map(serializeBooking));
+  response.json(bookings.map(serializeBookingHistory));
 };
 
 export const cancelMyBooking: RequestHandler = async (request, response) => {
@@ -117,7 +113,10 @@ export const cancelMyBooking: RequestHandler = async (request, response) => {
       return sendError(response, 409, 'Event has no scheduled start.');
     case 'cancelled':
       response.json({
-        booking: serializeBooking(result.booking),
+        booking: {
+          ...serializeBookingReceipt(result.booking),
+          status: result.booking.status,
+        },
         availableSeats: result.availableSeats,
       });
   }

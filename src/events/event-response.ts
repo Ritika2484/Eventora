@@ -11,8 +11,15 @@ export const publicEventSelect = {
 
 type PublicEvent = Prisma.EventGetPayload<{ select: typeof publicEventSelect }>;
 
-export function serializeEvent({ ticketPrice, ...event }: PublicEvent) {
-  return { ...event, ticketPrice: ticketPrice.toFixed(2) };
+export function serializeEvent(event: PublicEvent) {
+  return {
+    id: event.id,
+    code: event.code,
+    title: event.title,
+    startsAt: event.startsAt,
+    availableSeats: event.availableSeats,
+    ticketPrice: event.ticketPrice.toFixed(2),
+  };
 }
 
 export function serializeEventListing(

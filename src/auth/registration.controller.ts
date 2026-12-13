@@ -24,6 +24,10 @@ export const register: RequestHandler<
         'An account with this email already exists.',
       );
     case 'created':
-      response.status(201).json(result.user);
+      response.status(201).json({
+        id: result.user.id,
+        email: result.user.email,
+        role: result.user.role,
+      });
   }
 };

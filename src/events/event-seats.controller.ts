@@ -22,6 +22,9 @@ export const addSeats: RequestHandler<
     case 'limit-exceeded':
       return sendError(response, 409, 'Seat availability limit exceeded.');
     case 'added':
-      response.json(result.inventory);
+      response.json({
+        id: result.inventory.id,
+        availableSeats: result.inventory.availableSeats,
+      });
   }
 };
