@@ -1,57 +1,122 @@
 # Eventora
 
-Eventora is an event ticket booking system for a test-driven development (TDD) assessment.
+Eventora is an event ticket booking system built for a test-driven development assessment. The API lets attendees discover events, reserve and cancel tickets, and retrieve their booking history. Administrators can create, edit, and soft-delete events and add seats. The browser app currently supports registration, sign-in, and an authenticated Events landing page.
 
-## Run locally
+## Local setup
 
-Use Node.js 24 or newer and Docker Compose. Copy `.env.example` to `.env` and replace the example passwords. Keep the database names, ports, and credentials in each connection URL in sync with the corresponding `POSTGRES_*` or `TEST_POSTGRES_*` settings. Percent-encode any special characters in URL credentials.
+Install Node.js 24 or newer with npm, Docker, and Docker Compose. Run the commands below from the repository root.
 
-```sh
-npm ci
-docker compose up --wait db
-npm run db:migrate
-npm run build
-npm start
-```
+1. Copy [`.env.example`](.env.example) to `.env` and replace the sample database passwords. Keep each password and its connection URL in sync. Percent-encode special characters in URL credentials. Generate a signing key, then copy the output into `JWT_SECRET` in `.env`.
 
-The server defaults to port 3000. Set the `PORT` environment variable to use a different port.
+   ```sh
+   node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+   ```
 
-The development PostgreSQL service uses port 5432 and a persistent volume. Prisma reads `DATABASE_URL` and shares one client per process through [`getPrisma()`](src/db.ts). The development install and backend build generate the client from [`prisma/schema.prisma`](prisma/schema.prisma). Run `npm run db:generate` to regenerate it separately.
+2. Install the backend and frontend dependencies, start PostgreSQL, and apply the migrations. The development install and backend build generate the Prisma client. Run `npm run db:generate` to regenerate it separately.
 
-Set `JWT_SECRET` in `.env` to a randomly generated signing key of at least 32 bytes before using `POST /api/auth/login`. Login tokens expire after one hour.
+   ```sh
+   npm ci
+   docker compose up --wait db
+   npm run db:migrate
+   npm run build
+   npm start
+   ```
 
-## API request limits
+3. In a second terminal, start Vite and open [the local sign-in page](http://localhost:5173/login).
 
-Routes that accept JSON bodies allow up to 16 KiB of uncompressed JSON. Oversized bodies return `413`, and invalid input returns `400`. Event listing and search accept only their documented query parameters. Search terms can contain up to 256 characters.
+   ```sh
+   npm run dev --workspace frontend
+   ```
 
-Login and registration share a limit of 30 requests per minute per client IP. Login also allows five failed credential checks per normalized email in a five-minute window. A blocked request returns `429` with `Retry-After` in seconds. Counters are kept in memory per server process.
+The API defaults to port `3000`. Check liveness at [`/api/health`](http://localhost:3000/api/health). Vite proxies `/api` to `127.0.0.1:3000`, so keep the default API port for this setup. For production, build the frontend with `npm run build --workspace frontend`, serve `frontend/dist` with an SPA fallback, and route `/api` to Express on the same origin.
 
-When deploying behind a reverse proxy, set `TRUSTED_PROXY_IPS` to the proxy IP addresses or CIDR ranges, separated by commas. Leave it empty for direct connections.
+### Seed sample data
 
-## Seed sample data
+After migrating the development database, fill in the four `SEED_*` account variables and run `npm run db:seed`. The seed upserts three sample events, a `USER`, and an `ADMIN`. Reruns refresh the accounts' salted scrypt credentials and move past or unscheduled sample dates forward while preserving future dates and seat counts. Use distinct account emails.
 
-After applying migrations to your development database, fill in `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD` in your local `.env`.
+### Environment variables
 
-```sh
-npm run db:seed
-```
+| Variable                                                                                 | Purpose                                                                                                                |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                           | Prisma connection URL for the development API, migrations, and seed.                                                   |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`                     | Compose settings for `db`. The host port defaults to `5432`.                                                           |
+| `TEST_DATABASE_URL`                                                                      | Separate database for Vitest integration tests and `db:migrate:test`.                                                  |
+| `TEST_POSTGRES_USER`, `TEST_POSTGRES_PASSWORD`, `TEST_POSTGRES_DB`, `TEST_POSTGRES_PORT` | Compose settings for `db-test`. The host port defaults to `5433`.                                                      |
+| `E2E_DATABASE_URL`                                                                       | Separate database for Playwright and `db:migrate:e2e`. The database name must end in `_e2e`.                           |
+| `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`, `E2E_POSTGRES_DB`, `E2E_POSTGRES_PORT`     | Compose settings for `db-e2e`. The host port defaults to `5434`.                                                       |
+| `JWT_SECRET`                                                                             | At least 32 random bytes for signing and verifying access tokens. Playwright generates its own test key.               |
+| `PORT`, `EVENTORA_HOST`                                                                  | Optional Express listener settings. The port defaults to `3000`. Set the host to `127.0.0.1` to bind only to loopback. |
+| `TRUSTED_PROXY_IPS`                                                                      | Optional comma-separated proxy IPs or CIDR ranges. Leave empty for direct connections.                                 |
+| `NODE_ENV`                                                                               | The API sends HSTS when this is `production`.                                                                          |
+| `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`       | Credentials required by the optional development seed.                                                                 |
+| `PLAYWRIGHT_BROWSER_CHANNEL`                                                             | Optional installed browser channel, such as `chrome` or `msedge`. The default is bundled Chromium.                     |
 
-The seed creates three upcoming events and a `USER` and `ADMIN` account. It requires distinct emails and stores salted password hashes. Rerunning it refreshes the two seed accounts' credentials and moves expired sample events forward while preserving future dates and existing seat counts.
+[Compose](compose.yml) uses PostgreSQL 17 and binds the database ports to loopback. Development data persists in a named volume. The test services use temporary storage that clears when the containers stop. For separately provisioned databases, make the `pg_trgm` extension available to the migration user.
 
-## List events
+## Architecture
 
-`GET /api/events` requires an `Authorization: Bearer <token>` header and returns `401` when authentication fails. It lists upcoming, non-deleted events in ascending `startsAt` order, with ascending `id` as the tie-breaker.
+- [`frontend/`](frontend/) is a React, TypeScript, Vite, and Tailwind workspace. React Router handles navigation. `AppProviders` creates one TanStack Query client and an in-memory authentication provider. Authentication forms share a same-origin JSON request client.
+- [`src/app.ts`](src/app.ts) configures Express, routers, security headers, and centralized error handling. [`src/server.ts`](src/server.ts) owns the HTTP listener so Supertest can exercise the app directly.
+- [`src/auth/`](src/auth/), [`src/events/`](src/events/), and [`src/bookings/`](src/bookings/) contain route middleware, Zod validation, controllers, and services. Controllers shape HTTP responses. Services query PostgreSQL through the shared, lazily initialized Prisma client in [`src/db.ts`](src/db.ts).
 
-Each event contains `id`, `code`, `title`, `startsAt`, `availableSeats`, and `ticketPrice`. The start time is an ISO 8601 UTC string, and the price is a string with two decimal places.
+## Database design
 
-Omit both `page` and `limit` to receive a JSON array. Supply either parameter to receive an object with `events` and `hasMore`.
+[Prisma schema](prisma/schema.prisma) and [SQL migrations](prisma/migrations/) define the following records.
 
-| Parameter | Accepted values               | Default when paginating |
-| --------- | ----------------------------- | ----------------------- |
-| `page`    | Whole number starting at `1`  | `1`                     |
-| `limit`   | Whole number from `1` to `50` | `20`                    |
+| Model                | Stored data and relationships                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `User`               | Unique email, password hash, and `USER` or `ADMIN` role. One user can own many bookings.                                                                                             |
+| `Event`              | Unique code, title, venue, category, start time, available seats, ticket price, and optional `deletedAt`. One event can have many bookings.                                          |
+| `Booking`            | User and event foreign keys, reserved quantity, `CONFIRMED` or `CANCELLED` status, original total, and creation time. The foreign keys restrict deleting referenced users or events. |
+| `BookingIdempotency` | Composite primary key on `(userId, key)`, a unique reference to the original booking, and its availability snapshot.                                                                 |
 
-For example, `GET /api/events?page=1&limit=1` can return the following response when another event follows the first.
+User, event, and booking IDs are PostgreSQL-generated UUIDs. Timestamps use `TIMESTAMPTZ(3)` and serialize as ISO 8601 UTC strings. Ticket prices and stored booking totals use `DECIMAL(12, 2)` and serialize as strings with two decimal places. Changing an event's price leaves previously stored totals intact.
+
+Database checks enforce non-negative seat inventory and positive recorded booking quantities. Legacy bookings can have a null quantity. Some event display fields and start times are nullable in the schema, while the create API requires a title and start time. A trigger blocks inserting a booking for a deleted event or moving a booking to one.
+
+## API endpoints
+
+Authenticated requests use `Authorization: Bearer <token>`. Access tokens are HS256 JWTs with a one-hour lifetime. Verification checks the signature and expiry locally. Admin routes also read the account's current role from PostgreSQL.
+
+| Method and path                  | Access        | Successful response                                                   |
+| -------------------------------- | ------------- | --------------------------------------------------------------------- |
+| `GET /api/health`                | Public        | `200`, plain text `OK`. Checks HTTP liveness.                         |
+| `POST /api/auth/register`        | Public        | `201`, user `id`, `email`, and `role`.                                |
+| `POST /api/auth/login`           | Public        | `200`, `{ token, user: { id, email, role } }`.                        |
+| `GET /api/events`                | Bearer        | `200`, upcoming events as an array or a paged result.                 |
+| `GET /api/events/search`         | Bearer        | `200`, matching upcoming events in the same format.                   |
+| `POST /api/events`               | Admin         | `201`, created event.                                                 |
+| `PUT /api/events/:id`            | Admin         | `200`, updated event.                                                 |
+| `POST /api/events/:id/add-seats` | Admin         | `200`, `{ id, availableSeats }`.                                      |
+| `DELETE /api/events/:id`         | Admin         | `204`, empty body after soft deletion.                                |
+| `POST /api/events/:id/book`      | Bearer        | `201`, `{ booking, availableSeats }`.                                 |
+| `POST /api/bookings`             | Bearer        | `201`, same receipt when the body supplies `eventId`.                 |
+| `GET /api/bookings/me`           | Bearer        | `200`, page of the signed-in user's bookings.                         |
+| `POST /api/bookings/:id/cancel`  | Booking owner | `200`, `{ booking, availableSeats }` with booking status `CANCELLED`. |
+
+### Authentication and errors
+
+Registration and login accept JSON with `email` and `password`. Emails are trimmed and lowercased. Public registration assigns `USER` and rejects an explicit `ADMIN` role. Registration passwords must contain at least 12 characters, fit within bcrypt's 72-byte UTF-8 limit, and contain a non-whitespace character. Registered passwords use bcrypt. Login returns the same `401` message for an unknown account or incorrect password.
+
+Errors use `{ "error": "message" }`. The API returns `400` for invalid requests, `401` for failed authentication, `403` for insufficient permissions, `404` for unavailable resources, and `409` for conflicts such as duplicate emails, duplicate event codes, or insufficient seats. Unexpected errors return `500` with a short message. Response DTOs exclude stack traces, password hashes, and unrelated records.
+
+JSON endpoints accept up to 16 KiB of uncompressed input. Oversized bodies return `413`. Login and registration share a limit of 30 requests per minute per client IP. Login also allows five failed credential checks per normalized email in five minutes. Throttled requests return `429` with `Retry-After` in seconds.
+
+### Event discovery and administration
+
+Both discovery endpoints exclude past, unscheduled, and deleted events, and sort by `startsAt` and then `id`, ascending. An event response includes `id`, `code`, `title`, `startsAt`, `availableSeats`, and `ticketPrice`.
+
+| Query parameter        | Behavior                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`               | Required on `/api/events/search`. A single non-blank value up to 256 characters matches a case-insensitive substring of title or venue. |
+| `category`             | Exact category match.                                                                                                                   |
+| `startDate`, `endDate` | Optional inclusive time bounds in ISO 8601 with a timezone.                                                                             |
+| `minPrice`, `maxPrice` | Optional inclusive decimal bounds with up to two fractional digits.                                                                     |
+| `page`, `limit`        | Optional offset pagination. Page numbers start at `1`. Page size ranges from `1` to `50`.                                               |
+
+Filters combine in one request, for example `GET /api/events/search?search=hall&category=Music&maxPrice=50.00&page=1&limit=20`. Invalid values, reversed ranges, unsafe pagination offsets, and unknown discovery parameters return `400`. Omit both pagination parameters for an array. Supply either to get `{ events, hasMore }` with defaults of page `1` and limit `20`. A valid page beyond the final result returns an empty `events` array and `hasMore: false`.
+
+`GET /api/events?page=1&limit=1` can return the following when another event follows the first.
 
 ```json
 {
@@ -69,102 +134,57 @@ For example, `GET /api/events?page=1&limit=1` can return the following response 
 }
 ```
 
-The server fetches up to `limit + 1` rows in one query to determine `hasMore`. A page past the final result returns `{"events": [], "hasMore": false}`. Invalid pagination values, including an offset outside the safe integer range, return `400` with `{"error": "Invalid event pagination."}`.
+Creating an event requires `code`, `title`, `startsAt`, `availableSeats`, and `ticketPrice`. The price is a non-negative decimal string and availability is a non-negative integer. `venue` and `category` are optional write fields and can be used to filter or search. The response omits them.
 
-### Filter events
+An edit accepts one or more of `code`, `title`, `startsAt`, `ticketPrice`, `venue`, and `category`. Use the add-seats route with a positive integer `quantity` to increase inventory. The maximum availability is 2,147,483,647. Soft deletion sets `deletedAt` and removes the event from discovery and new bookings. Existing bookings and the associated event row remain available in history.
 
-Use any combination of these query parameters on `GET /api/events` or `GET /api/events/search`. All supplied filters apply before pagination.
+### Booking and cancellation
 
-| Parameters             | Match                                                              |
-| ---------------------- | ------------------------------------------------------------------ |
-| `category`             | Exact category name                                                |
-| `startDate`, `endDate` | Inclusive start-time bounds as ISO 8601 timestamps with a timezone |
-| `minPrice`, `maxPrice` | Inclusive ticket-price bounds with up to two decimal places        |
+Book with `{ "quantity": 2 }` on `/api/events/:id/book`, or include `eventId` on `/api/bookings`. Quantity must be a positive whole number. The server uses the stored event price. A receipt includes `id`, `eventId`, `userId`, `quantity`, `totalPrice`, and `createdAt` inside `booking`, plus the updated `availableSeats`. A deleted or missing event returns `404`. A sold-out, started, or unscheduled event returns `409`, as does a total beyond the stored monetary range.
 
-Each range bound is optional. Invalid values and reversed ranges return `400`. Administrators can supply an optional `category` when creating an event.
+Supply an optional `Idempotency-Key` to retry either booking endpoint. A key is scoped to the user across both routes, is case-sensitive, and accepts 1–255 printable ASCII characters without spaces. The same event and quantity replay the original `201` receipt and its original seat snapshot. Reusing the key for a different event or quantity returns `409`.
 
-### Search events
+History always returns an array. It uses `page` and `limit`, defaults to the first 20 entries, and caps the page size at 50. Records are sorted by `createdAt` and then `id`, descending. Each includes `id`, `quantity`, `totalPrice`, `createdAt`, and an `event` with `id`, `title`, and `startsAt`. History includes past and soft-deleted events and keeps cancelled bookings.
 
-`GET /api/events/search?search=recital` uses the same bearer authentication, event fields, ordering, and optional pagination as `GET /api/events`. It returns upcoming, non-deleted events whose title or venue contains the search text, ignoring case.
+The owner can cancel a confirmed booking before its event starts, including for a soft-deleted event with a future start. Cancellation restores exactly the reserved quantity and leaves the original total intact. Other users receive `404`. Already-cancelled and legacy bookings with no recorded quantity return `409`, as do events with an elapsed or missing start time and seat restores that would overflow.
 
-Supply one non-blank `search` value. Missing, blank, or repeated values return `400`. A search with no matches returns an empty list, with `hasMore` set to `false` when pagination is enabled.
+## Concurrency handling
 
-The search index uses PostgreSQL `pg_trgm`. The database needs this extension available when running migrations.
+- **Booking.** A PostgreSQL `READ COMMITTED` transaction conditionally decrements the event row when it is active, starts after the timestamp captured before the update, and has enough seats. PostgreSQL rechecks the update predicates after a competing writer commits. The same statement returns the availability and ticket price. The booking insert and any idempotency record commit with the decrement. A failed insert rolls the inventory back.
+- **Idempotency.** A transaction-scoped PostgreSQL advisory lock serializes requests for the same user and key before checking for a stored receipt. The composite key provides a database uniqueness guarantee. A replay uses the original booking fields and inventory snapshot.
+- **Cancellation.** The transaction locks the event row first, using `FOR NO KEY UPDATE`, in the same order as booking. It checks the start time after obtaining the lock, conditionally changes the owner's booking from `CONFIRMED` to `CANCELLED`, then restores seats. Only the request that wins that status transition restores inventory. Failed restoration rolls the status change back.
+- **Admin changes.** Seat additions use an atomic increment with an overflow guard. Event edits exclude inventory fields. Soft deletion updates the event row, and the database trigger locks the referenced event during booking inserts or moves to coordinate with deletion.
 
-Administrators can supply an optional `venue` string when creating an event with `POST /api/events`.
+[PostgreSQL integration tests](test/integration/booking-creation.test.ts) exercise contention for the last seats, concurrent retries and cancellations, and forced failures after an inventory or status change.
 
-### Update an event
+## Request and query optimisation
 
-Administrators can send `PUT /api/events/:id` with one or more of `code`, `title`, `venue`, `category`, `startsAt`, and `ticketPrice`. A successful update returns `200` with the public event fields. Existing booking totals and seat counts are preserved.
+- The auth form validates before fetching, blocks duplicate in-flight submissions, and aborts pending fetches when the form unmounts. Navigation between the public auth pages makes zero API calls. Successful registration redirects to sign-in and waits for a separate login submission.
+- JWT verification uses no database query. Admin authorization fetches only the current role before executing any event operation. Booking bodies are validated before the service touches inventory.
+- Discovery shares one Prisma query with SQL filters, ordering, and explicit field selection. Paged requests read at most `limit + 1` rows to compute `hasMore` without a total count. The `(starts_at, id)` index supports ordering. A `pg_trgm` GIN index on title and venue supports substring search.
+- Booking history uses one bounded SQL join scoped to the authenticated user, with no count or per-booking event lookup. A composite index on `(user_id, created_at DESC, id DESC)` supports the query.
+- Successful event updates and seat additions return the updated fields directly. Booking returns the price and availability from its inventory update. A lookup after a failed conditional update distinguishes missing records from state conflicts.
 
-Invalid IDs and payloads return `400`, including requests with inventory or booking fields. Missing or deleted events return `404`. Duplicate event codes return `409`.
+The [database tests](test/integration/) assert query counts and row limits for paged discovery and booking history. The [frontend tests](frontend/src/test/) assert the authentication request counts and specify the future discovery and booking request budgets.
 
-### Add seats
+## Tests and CI
 
-Administrators can send `POST /api/events/:id/add-seats` with a positive integer `quantity`, such as `{"quantity": 5}`. A successful request returns `200` with `id` and `availableSeats`. The operation increments available inventory atomically and preserves existing bookings.
+Run these commands from the root after `npm ci`.
 
-Invalid IDs or quantities return `400`. Missing or deleted events return `404`. An addition that would raise availability above 2,147,483,647 returns `409`.
+| Command                                  | What it runs                                           |
+| ---------------------------------------- | ------------------------------------------------------ |
+| `npm test`                               | Backend Vitest and Supertest tests without PostgreSQL. |
+| `npm test --workspace frontend`          | Frontend Vitest, React Testing Library, and MSW tests. |
+| `npm run lint`                           | ESLint across the repository.                          |
+| `npm run typecheck`                      | Backend and root TypeScript check.                     |
+| `npm run typecheck --workspace frontend` | Frontend TypeScript check.                             |
+| `npm run format:check`                   | Prettier check.                                        |
+| `npm run build`                          | Prisma client generation and backend production build. |
+| `npm run build --workspace frontend`     | Frontend type check and production build.              |
 
-### Book tickets
+Use `npm run test:watch` for backend watch mode, `npm run test:watch --workspace frontend` for frontend watch mode, and `npm run format` to apply formatting.
 
-Send `POST /api/events/:id/book` with a bearer token and a positive whole-number `quantity`, such as `{"quantity": 2}`. The server uses the event's stored ticket price and reserves seats in the same transaction that creates the booking.
-
-A successful request returns `201` with `availableSeats` and a `booking` containing `id`, `eventId`, `userId`, `quantity`, `totalPrice`, and `createdAt`. The total is a decimal string with two fractional digits. `POST /api/bookings` accepts the same request with an additional `eventId` in the body.
-
-Send an optional `Idempotency-Key` header to retry a booking safely. Use a fresh key for each new booking and reuse that key to retry the same event and quantity. Keys are case-sensitive and accept 1 to 255 printable ASCII characters without spaces. A successful retry returns the original `201` receipt and its seat availability snapshot. Changing the event or quantity with the same key returns `409`. The key is scoped to the authenticated user across both booking routes and is saved only when the booking commits.
-
-Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Booking requires a scheduled start time in the future. Requests return `409` when the event has reached its start time, the event is unscheduled, there are too few seats, or the total exceeds the database price range.
-
-### View your bookings
-
-`GET /api/bookings/me` requires a bearer token and returns the signed-in user's bookings in descending `createdAt` order, with descending `id` as the tie-breaker. Users with no bookings receive `[]`. Booking history includes past and soft-deleted events.
-
-The response is an array for the requested `page` and `limit`. The defaults are page `1` and `20` bookings. The maximum page size is `50`. Invalid pagination returns `400`.
-
-Each record contains `id`, `quantity`, `totalPrice`, `createdAt`, and an `event` with `id`, `title`, and `startsAt`. The original booking total is a string with two decimal places. Legacy bookings can have `null` for `quantity`, and unscheduled events can have `null` for `startsAt`.
-
-### Cancel a booking
-
-The owner can send `POST /api/bookings/:id/cancel` with a bearer token before the event starts. The transaction changes a `CONFIRMED` booking to `CANCELLED` and restores its reserved seats. Success returns `200` with the updated `booking` and `availableSeats`. The booking includes `status` and retains its original quantity and total.
-
-An invalid ID returns `400`. Missing bookings and bookings belonging to another user return `404`. An already-cancelled booking, a booking without a recorded quantity, an event without a future start time, or inventory that cannot accommodate the restored seats returns `409`.
-
-### Delete an event
-
-Administrators can send `DELETE /api/events/:id`. A successful request records a deletion timestamp and returns `204` with an empty body. An invalid UUID returns `400`. Missing or already-deleted events return `404`.
-
-Deleted events disappear from listings and search. PostgreSQL rejects new bookings for a deleted event, including changes that move a booking to it. The event and its existing bookings are retained for history, with their seat counts and booking totals preserved.
-
-## Frontend
-
-The React app lives in the [`frontend`](frontend/) npm workspace. Run these commands from the repository root after `npm ci`.
-
-```sh
-npm run dev --workspace frontend
-npm run lint --workspace frontend
-npm run typecheck --workspace frontend
-npm test --workspace frontend
-npm run build --workspace frontend
-```
-
-The login and registration pages use the Express API. Vite development and preview forward `/api` requests to `127.0.0.1:3000`. In production, serve the frontend and `/api` on the same origin.
-
-## Run checks
-
-```sh
-npm test
-npm run typecheck
-npm run lint
-npm run format:check
-```
-
-Use `npm run test:watch` during development and `npm run format` to apply formatting.
-
-[`src/app.ts`](src/app.ts) exports the Express app for Supertest. [`src/server.ts`](src/server.ts) starts the HTTP listener when you run `npm start`.
-
-## Run integration tests
-
-Run these commands from the project root after `npm ci` with `.env` configured.
+### PostgreSQL integration tests
 
 ```sh
 docker compose up --wait db-test
@@ -173,11 +193,7 @@ npm run test:integration
 docker compose stop db-test
 ```
 
-The integration suite uses `TEST_DATABASE_URL` and the dedicated PostgreSQL service on port 5433. Stopping that service clears its temporary data. The regular `npm test` command runs without PostgreSQL.
-
-## Run end-to-end tests
-
-Copy the E2E database settings from `.env.example` into `.env` and set a matching password in `E2E_POSTGRES_PASSWORD` and `E2E_DATABASE_URL`. Use a dedicated database with a name ending in `_e2e`. The Compose service uses port 5434 and temporary storage.
+### Playwright tests
 
 ```sh
 npx playwright install chromium
@@ -187,10 +203,28 @@ npm run test:e2e:report
 docker compose stop db-e2e
 ```
 
-The test script applies migrations to the E2E database and builds both apps. Playwright starts the API on port 3100 and the frontend on port 4173, then stops them after the run. Tests use one worker and reset the seeded attendee, administrator, event, and booking before each test. The smoke test signs in through the browser against the real API.
+On Linux, use `npx playwright install --with-deps chromium` if system browser dependencies are needed. The test script migrates the E2E database, builds both apps, and starts the real API on port `3100` and frontend on port `4173`. The suite runs one worker with per-test database fixtures. Registration and sign-in are exercised in the browser. Discovery, booking, cancellation, and admin operations use Playwright's HTTP client against the real API.
 
-Failed tests save screenshots and traces in `test-results/e2e/`. The HTML report lives in `playwright-report/`. To use an installed browser instead of bundled Chromium, set `PLAYWRIGHT_BROWSER_CHANNEL` to `chrome` or `msedge`.
+Failed Playwright tests keep screenshots and traces under `test-results/e2e/`. The HTML report is written to `playwright-report/`. [GitHub Actions](.github/workflows/ci.yml) runs lint, type checks, tests, and both builds on pull requests, pushes to `main`, and manual runs. Its independent PostgreSQL jobs apply migrations to separate databases. The workflow uploads JUnit reports, the Playwright HTML report, and available failure diagnostics, including when tests fail.
 
-## Development workflow
+The assessment follows Red–Green–Refactor with feature approval. See [AGENTS.md](AGENTS.md).
 
-Features are developed one at a time using Red–Green–Refactor. Each feature requires approval before work begins. See [AGENTS.md](AGENTS.md) for the workflow.
+## Known limitations
+
+- The authenticated Events page displays the account email. Discovery, filters, ticket booking, booking history, cancellation, and admin management screens are pending. Five frontend network regression tests currently fail because the event card and search box are absent. The API journeys have Playwright coverage at the HTTP boundary.
+- The browser session lives in memory and is lost on reload. The app has no logout UI, refresh-token flow, or automatic token-expiry handling. TanStack Query is configured, with discovery and booking cache updates still pending.
+- Keyboard audit runs found focus gaps after auth navigation and failed sign-in. A long account email can overflow the signed-in page on mobile. Booking and cancellation modal focus remains untested until those screens exist.
+- Event responses omit `venue` and `category`, even when those fields drive search or filters. Booking history omits status. The cancellation response includes it. A legacy booking without a recorded quantity remains visible in history and cannot be cancelled.
+- Event discovery without `page` or `limit` returns an unbounded array for compatibility. Authentication rate-limit counters are per process and reset on restart.
+
+## Screenshots
+
+Captured from the production frontend build with Playwright.
+
+### Desktop sign-in
+
+![Eventora sign-in at 1440 × 900, with the ticket illustration beside the email and password form](docs/screenshots/login-desktop.png)
+
+### Mobile registration
+
+![Eventora registration at 390 × 664, with a single-column form and password length guidance](docs/screenshots/registration-mobile.png)
