@@ -14,5 +14,5 @@ export const login: RequestHandler<
     return sendError(response, 401, 'Invalid credentials.');
   }
 
-  response.set('Cache-Control', 'no-store').status(200).json(result);
+  response.status(200).json(result);
 };

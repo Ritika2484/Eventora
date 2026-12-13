@@ -1,8 +1,9 @@
-import { json, Router } from 'express';
+import { Router } from 'express';
 import { requireAdmin } from '../auth/admin.middleware.js';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { bookEventHandlers } from '../bookings/bookings.js';
 import { withErrorMessages } from '../http/errors.js';
+import { parseJsonBody } from '../http/json-body.js';
 import { validateBody } from '../http/validate-body.js';
 import { createEvent } from './event-creation.controller.js';
 import { createEventSchema } from './event-creation.validation.js';
@@ -27,7 +28,7 @@ eventsRouter.post(
     invalidRequest: 'Invalid event request.',
     serverError: 'Event creation failed.',
   }),
-  json(),
+  parseJsonBody,
   validateBody(createEventSchema, 'Invalid event details.'),
   createEvent,
 );
@@ -40,7 +41,7 @@ eventsRouter.put(
     invalidRequest: 'Invalid event request.',
     serverError: 'Event update failed.',
   }),
-  json(),
+  parseJsonBody,
   validateBody(updateEventSchema, 'Invalid event details.'),
   updateEvent,
 );
@@ -53,7 +54,7 @@ eventsRouter.post(
     invalidRequest: 'Invalid seat request.',
     serverError: 'Seat addition failed.',
   }),
-  json(),
+  parseJsonBody,
   validateBody(addSeatsSchema, 'Invalid seat quantity.'),
   addSeats,
 );

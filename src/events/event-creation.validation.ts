@@ -1,15 +1,15 @@
 import { z } from 'zod';
 import {
-  eventCategorySchema,
   eventDateSchema,
   eventPriceSchema,
+  eventTextSchema,
 } from './event-fields.validation.js';
 
 export const createEventSchema = z.strictObject({
-  code: z.string().trim().min(1),
-  title: z.string().trim().min(1),
-  venue: z.string().trim().min(1).optional(),
-  category: eventCategorySchema.optional(),
+  code: eventTextSchema,
+  title: eventTextSchema,
+  venue: eventTextSchema.optional(),
+  category: eventTextSchema.optional(),
   startsAt: eventDateSchema,
   availableSeats: z.int32().min(0),
   ticketPrice: eventPriceSchema,

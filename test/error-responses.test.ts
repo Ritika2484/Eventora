@@ -84,7 +84,7 @@ it.each([
 ])(
   'rejects an oversized $action body before accessing users',
   async ({ action, message }) => {
-    const body = JSON.stringify(credentials) + ' '.repeat(100 * 1024);
+    const body = JSON.stringify(credentials) + ' '.repeat(16 * 1024);
     const response = await request(app)
       .post(`/api/auth/${action}`)
       .set('Content-Type', 'application/json')

@@ -1,6 +1,7 @@
-import { json, Router } from 'express';
+import { Router } from 'express';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { withErrorMessages } from '../http/errors.js';
+import { parseJsonBody } from '../http/json-body.js';
 import { validateBody } from '../http/validate-body.js';
 import {
   bookEvent,
@@ -25,7 +26,7 @@ const bookingRequestMiddleware = [
     invalidRequest: invalidBookingRequest,
     serverError: 'Booking request failed.',
   }),
-  json(),
+  parseJsonBody,
 ];
 
 bookingsRouter.post(

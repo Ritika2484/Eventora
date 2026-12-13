@@ -1,24 +1,20 @@
 import { z } from 'zod';
 import { Prisma } from '../generated/prisma/client.js';
 import {
-  eventCategorySchema,
   eventDateSchema,
   eventPriceSchema,
+  eventTextSchema,
 } from './event-fields.validation.js';
 
-export const eventSearchSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .refine((search) => !search.includes('\0'));
+export const eventSearchSchema = eventTextSchema.max(256);
 
 const priceBound = eventPriceSchema
   .transform((price) => new Prisma.Decimal(price))
   .optional();
 
 export const eventFiltersSchema = z
-  .object({
-    category: eventCategorySchema.optional(),
+  .strictObject({
+    category: eventTextSchema.optional(),
     startDate: eventDateSchema.optional(),
     endDate: eventDateSchema.optional(),
     minPrice: priceBound,

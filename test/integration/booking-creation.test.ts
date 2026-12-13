@@ -182,6 +182,65 @@ it.each(['event', 'booking'])(
   },
 );
 
+it.each(['sequential', 'concurrent'] as const)(
+  'creates one booking for identical %s requests with the same idempotency key',
+  async (timing) => {
+    const eventId = await createTestEvent({ availableSeats: 10 });
+    const key = randomUUID();
+    const firstRequest = bookTickets(eventId, 2).set('Idempotency-Key', key);
+    const repeatRequest = bookTickets(eventId, 2).set('Idempotency-Key', key);
+
+    const [first, repeated] =
+      timing === 'concurrent'
+        ? await Promise.all([firstRequest, repeatRequest])
+        : [await firstRequest, await repeatRequest];
+
+    expect([200, 201]).toContain(first.status);
+    expect([200, 201]).toContain(repeated.status);
+    expect([first.status, repeated.status]).toContain(201);
+
+    const { availableSeats, bookings } = await readBookingState(eventId);
+    expect.soft(availableSeats).toBe(8);
+    expect.soft(bookings).toHaveLength(1);
+    expect.soft(repeated.body).toEqual(first.body);
+    const { booking } = first.body as { booking: { id: string } };
+    expect(bookings.map(({ id }) => id)).toContain(booking.id);
+  },
+);
+
+it.each(['quantity', 'event'] as const)(
+  'rejects the same idempotency key with a different %s without changing bookings or inventory',
+  async (changedField) => {
+    const eventId = await createTestEvent({ availableSeats: 10 });
+    const changedEventId =
+      changedField === 'event'
+        ? await createTestEvent({ availableSeats: 10 })
+        : eventId;
+    const changedQuantity = changedField === 'quantity' ? 3 : 2;
+    const key = randomUUID();
+
+    const first = await bookTickets(eventId, 2).set('Idempotency-Key', key);
+    expect(first.status).toBe(201);
+    const before = await readBookingState(eventId);
+    expect(before.availableSeats).toBe(8);
+    expect(before.bookings).toHaveLength(1);
+
+    const conflicting = await bookTickets(changedEventId, changedQuantity).set(
+      'Idempotency-Key',
+      key,
+    );
+
+    expect.soft(conflicting.status).toBe(409);
+    expect.soft(await readBookingState(eventId)).toEqual(before);
+    if (changedEventId !== eventId) {
+      expect.soft(await readBookingState(changedEventId)).toEqual({
+        availableSeats: 10,
+        bookings: [],
+      });
+    }
+  },
+);
+
 it.each([
   {
     scenario: 'for more tickets than are available',

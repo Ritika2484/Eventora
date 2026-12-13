@@ -9,16 +9,15 @@ import {
 import { serializeEventListing } from './event-response.js';
 
 async function sendUpcomingEvents(
-  query: Request['query'],
+  { page, limit, ...filterQuery }: Request['query'],
   response: Response,
   search?: string,
 ) {
-  const filters = eventFiltersSchema.safeParse(query);
+  const filters = eventFiltersSchema.safeParse(filterQuery);
   if (!filters.success) {
     return sendError(response, 400, 'Invalid event filters.');
   }
 
-  const { page, limit } = query;
   const pagination =
     page === undefined && limit === undefined
       ? undefined
@@ -40,8 +39,8 @@ export const listEvents: RequestHandler = (request, response) =>
   sendUpcomingEvents(request.query, response);
 
 export const searchEvents: RequestHandler = (request, response) => {
-  const query = request.query;
-  const search = eventSearchSchema.safeParse(query.search);
+  const { search: searchQuery, ...query } = request.query;
+  const search = eventSearchSchema.safeParse(searchQuery);
   if (!search.success) {
     return sendError(response, 400, 'Invalid event search.');
   }

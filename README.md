@@ -20,6 +20,14 @@ The development PostgreSQL service uses port 5432 and a persistent volume. Prism
 
 Set `JWT_SECRET` in `.env` to a randomly generated signing key of at least 32 bytes before using `POST /api/auth/login`. Login tokens expire after one hour.
 
+## API request limits
+
+Routes that accept JSON bodies allow up to 16 KiB of uncompressed JSON. Oversized bodies return `413`, and invalid input returns `400`. Event listing and search accept only their documented query parameters. Search terms can contain up to 256 characters.
+
+Login and registration share a limit of 30 requests per minute per client IP. Login also allows five failed credential checks per normalized email in a five-minute window. A blocked request returns `429` with `Retry-After` in seconds. Counters are kept in memory per server process.
+
+When deploying behind a reverse proxy, set `TRUSTED_PROXY_IPS` to the proxy IP addresses or CIDR ranges, separated by commas. Leave it empty for direct connections.
+
 ## Seed sample data
 
 After applying migrations to your development database, fill in `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `SEED_ADMIN_EMAIL`, and `SEED_ADMIN_PASSWORD` in your local `.env`.

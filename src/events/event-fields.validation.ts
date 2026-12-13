@@ -2,11 +2,11 @@ import { z } from 'zod';
 
 export const eventIdSchema = z.uuid();
 
-export const eventCategorySchema = z
+export const eventTextSchema = z
   .string()
   .trim()
   .min(1)
-  .refine((category) => !category.includes('\0'));
+  .refine((text) => !text.includes('\0'));
 
 export const eventDateSchema = z.iso
   .datetime({ offset: true })

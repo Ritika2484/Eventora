@@ -154,6 +154,18 @@ it('rejects a negative ticket price', async () => {
   await expectEventNotStored(input);
 });
 
+it.each(['code', 'title', 'venue'] as const)(
+  'rejects an event with a null byte in its %s',
+  async (field) => {
+    const input = eventInput();
+    const response = await createEvent({ ...input, [field]: 'event\0text' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Invalid event details.' });
+    await expectEventNotStored(input);
+  },
+);
+
 it.each([
   { reason: 'negative', availableSeats: -1 },
   { reason: 'fractional', availableSeats: 1.5 },

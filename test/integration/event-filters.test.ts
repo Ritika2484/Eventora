@@ -187,6 +187,7 @@ it('returns only events that satisfy category, date, and price filters together'
 });
 
 const invalidFilters: { reason: string; filters: Record<string, string> }[] = [
+  { reason: 'an unknown filter', filters: { orderBy: 'ticketPrice' } },
   {
     reason: 'a reversed date range',
     filters: { startDate: dateRange.endDate, endDate: dateRange.startDate },
