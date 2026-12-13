@@ -241,6 +241,80 @@ it.each(['quantity', 'event'] as const)(
   },
 );
 
+it('scopes a key to its user and replays the original receipt across both booking routes', async () => {
+  const eventId = await createTestEvent();
+  const key = `reserve-${randomUUID()}`;
+
+  const original = await bookTickets(eventId, 2).set('Idempotency-Key', key);
+  const other = await bookTickets(eventId, 2, otherToken).set(
+    'Idempotency-Key',
+    key,
+  );
+  const replay = await request(app)
+    .post('/api/bookings')
+    .set('Authorization', `Bearer ${token}`)
+    .set('Idempotency-Key', key)
+    .send({ eventId: eventId.toUpperCase(), quantity: 2 });
+
+  expect(original.status).toBe(201);
+  expect(original.body).toMatchObject({
+    availableSeats: 8,
+    booking: { userId },
+  });
+  expect(other.status).toBe(201);
+  expect(other.body).toMatchObject({
+    availableSeats: 6,
+    booking: { userId: otherUserId },
+  });
+  expect(replay.status).toBe(201);
+  expect(replay.body).toEqual(original.body);
+  const { availableSeats, bookings } = await readBookingState(eventId);
+  expect(availableSeats).toBe(6);
+  expect(bookings).toHaveLength(2);
+});
+
+it('rolls back seats and the booking when the idempotency record cannot be stored', async () => {
+  const eventId = await createTestEvent();
+  const key = randomUUID();
+  const constraint = Prisma.raw(
+    `"test_idempotency_${key.replaceAll('-', '')}"`,
+  );
+  const fixtureKey = Prisma.raw(`'${key}'`);
+  const where = { userId_key: { userId, key } };
+
+  await prisma.$executeRaw`
+    ALTER TABLE "booking_idempotency" ADD CONSTRAINT ${constraint}
+    CHECK ("key" <> ${fixtureKey}) NOT VALID
+  `;
+  try {
+    const failed = await bookTickets(eventId, 2).set('Idempotency-Key', key);
+
+    expect(failed.status).toBe(500);
+    expect(failed.body).toEqual({ error: 'Booking request failed.' });
+    expect(await readBookingState(eventId)).toEqual({
+      availableSeats: 10,
+      bookings: [],
+    });
+    await expect(
+      prisma.bookingIdempotency.findUnique({ where }),
+    ).resolves.toBeNull();
+  } finally {
+    await prisma.$executeRaw`ALTER TABLE "booking_idempotency" DROP CONSTRAINT ${constraint}`;
+  }
+
+  const retry = await bookTickets(eventId, 2).set('Idempotency-Key', key);
+  expect(retry.status).toBe(201);
+  const { availableSeats, bookings } = await readBookingState(eventId);
+  expect(availableSeats).toBe(8);
+  expect(bookings).toHaveLength(1);
+  await expect(
+    prisma.bookingIdempotency.findUnique({ where }),
+  ).resolves.toMatchObject({
+    bookingId: bookings[0].id,
+    availableSeats: 8,
+  });
+});
+
 it.each([
   {
     scenario: 'for more tickets than are available',

@@ -64,8 +64,20 @@ model Booking {
   createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   user       User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   event      Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  idempotency BookingIdempotency?
 
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "bookings_user_created_at_id_idx")
   @@index([eventId])
   @@map("bookings")
+}
+
+model BookingIdempotency {
+  userId         String  @map("user_id") @db.Uuid
+  key            String  @db.VarChar(255)
+  bookingId      String  @unique @map("booking_id") @db.Uuid
+  availableSeats Int     @map("available_seats")
+  booking        Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@map("booking_idempotency")
 }

@@ -116,6 +116,18 @@ it('rejects a client-supplied booking owner before any database operation', asyn
   expect(databaseOperation).not.toHaveBeenCalled();
 });
 
+it('rejects an oversized idempotency key before any database operation', async () => {
+  const response = await request(app)
+    .post(`/api/events/${eventId}/book`)
+    .set('Authorization', `Bearer ${token}`)
+    .set('Idempotency-Key', 'a'.repeat(256))
+    .send({ quantity: 2 });
+
+  expect(response.status).toBe(400);
+  expect(response.body).toEqual({ error: 'Invalid idempotency key.' });
+  expect(databaseOperation).not.toHaveBeenCalled();
+});
+
 it('rejects unauthenticated cancellation before reading or changing a booking', async () => {
   const response = await request(app).post(
     `/api/bookings/${randomUUID()}/cancel`,

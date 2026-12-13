@@ -14,9 +14,10 @@ import {
   findBookingsForUser,
   reserveTickets,
 } from './booking.service.js';
-import type {
-  BookingRequest,
-  EventBookingRequest,
+import {
+  idempotencyKeySchema,
+  type BookingRequest,
+  type EventBookingRequest,
 } from './booking.validation.js';
 
 const uuidSchema = z.uuid();
@@ -33,14 +34,26 @@ function requireBookingUserId(response: Response) {
 async function sendBooking(
   response: Response,
   { eventId, quantity }: BookingRequest,
+  requestKey: string | undefined,
 ) {
   const userId = requireBookingUserId(response);
   if (userId === null) {
     return;
   }
 
-  const result = await reserveTickets(eventId, userId, quantity);
+  const key = idempotencyKeySchema.safeParse(requestKey);
+  if (!key.success) {
+    return sendError(response, 400, 'Invalid idempotency key.');
+  }
+
+  const result = await reserveTickets(eventId, userId, quantity, key.data);
   switch (result.status) {
+    case 'idempotency-conflict':
+      return sendError(
+        response,
+        409,
+        'Idempotency key already used for a different booking request.',
+      );
     case 'not-found':
       return sendError(response, 404, 'Event not found.');
     case 'started':
@@ -132,7 +145,11 @@ export const bookEvent: RequestHandler<
     return sendError(response, 400, 'Invalid event ID.');
   }
 
-  await sendBooking(response, { ...request.body, eventId: eventId.data });
+  await sendBooking(
+    response,
+    { ...request.body, eventId: eventId.data },
+    request.get('Idempotency-Key'),
+  );
 };
 
 export const createBooking: RequestHandler<
@@ -140,5 +157,5 @@ export const createBooking: RequestHandler<
   unknown,
   BookingRequest
 > = async (request, response) => {
-  await sendBooking(response, request.body);
+  await sendBooking(response, request.body, request.get('Idempotency-Key'));
 };

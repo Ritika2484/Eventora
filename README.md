@@ -111,6 +111,8 @@ Send `POST /api/events/:id/book` with a bearer token and a positive whole-number
 
 A successful request returns `201` with `availableSeats` and a `booking` containing `id`, `eventId`, `userId`, `quantity`, `totalPrice`, and `createdAt`. The total is a decimal string with two fractional digits. `POST /api/bookings` accepts the same request with an additional `eventId` in the body.
 
+Send an optional `Idempotency-Key` header to retry a booking safely. Use a fresh key for each new booking and reuse that key to retry the same event and quantity. Keys are case-sensitive and accept 1 to 255 printable ASCII characters without spaces. A successful retry returns the original `201` receipt and its seat availability snapshot. Changing the event or quantity with the same key returns `409`. The key is scoped to the authenticated user across both booking routes and is saved only when the booking commits.
+
 Invalid IDs or request bodies return `400`. Missing or deleted events return `404`. Booking requires a scheduled start time in the future. Requests return `409` when the event has reached its start time, the event is unscheduled, there are too few seats, or the total exceeds the database price range.
 
 ### View your bookings

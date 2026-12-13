@@ -51,15 +51,50 @@ export async function findBookingsForUser(
   }));
 }
 
+async function findBookingForKey(
+  transaction: Prisma.TransactionClient,
+  userId: string,
+  key: string,
+) {
+  const lockKey = `booking:${userId.toLowerCase()}:${key}`;
+  // A concurrent retry waits here until the first transaction commits or rolls back.
+  await transaction.$queryRaw`
+    SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))
+  `;
+  return transaction.bookingIdempotency.findUnique({
+    where: { userId_key: { userId, key } },
+    select: { availableSeats: true, booking: { select: bookingRecordSelect } },
+  });
+}
+
 export async function reserveTickets(
   eventId: string,
   userId: string,
   quantity: number,
+  idempotencyKey?: string,
 ) {
   const prisma = getPrisma();
   const activeEvent = { id: eventId, deletedAt: null };
   const result = await prisma
     .$transaction(async (transaction) => {
+      if (idempotencyKey !== undefined) {
+        const replay = await findBookingForKey(
+          transaction,
+          userId,
+          idempotencyKey,
+        );
+        if (replay) {
+          if (
+            replay.booking.userId !== userId.toLowerCase() ||
+            replay.booking.eventId !== eventId.toLowerCase() ||
+            replay.booking.quantity !== quantity
+          ) {
+            return { status: 'idempotency-conflict' } as const;
+          }
+          return { status: 'booked', ...replay } as const;
+        }
+      }
+
       const now = new Date();
       const [event] = await transaction.event.updateManyAndReturn({
         where: {
@@ -84,6 +119,17 @@ export async function reserveTickets(
         data: { eventId, userId, quantity, totalPrice },
         select: bookingRecordSelect,
       });
+      if (idempotencyKey !== undefined) {
+        await transaction.bookingIdempotency.create({
+          data: {
+            userId: booking.userId,
+            key: idempotencyKey,
+            bookingId: booking.id,
+            availableSeats: event.availableSeats,
+          },
+          select: { bookingId: true },
+        });
+      }
       return {
         status: 'booked',
         booking,
